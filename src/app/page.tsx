@@ -12,7 +12,8 @@ import type { FieldSchema } from "@/components/section-editor";
 import { CancellationPolicy } from "@/components/cancellation-policy";
 import { HowItWorks } from "@/components/how-it-works";
 import { SubjectSearch } from "@/components/subject-search";
-import { StickyNav } from "@/components/sticky-nav";
+import { PublicNav } from "@/components/public-nav";
+import { FaqItemClient } from "@/components/faq-item";
 
 /* ------------------------------------------------------------------ */
 /*  Section theme options                                              */
@@ -498,22 +499,7 @@ export default async function HomePage() {
           <AppNav user={authUser} profile={authProfile} transparent />
         </div>
       ) : (
-        <StickyNav>
-          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-            <span className="text-lg font-bold text-white tracking-tight">TutorApp</span>
-            <nav className="hidden items-center gap-8 sm:flex">
-              <a href="#hero-search" className="text-sm text-white/70 hover:text-white transition-colors">Find a Tutor</a>
-              <a href="#faq" className="text-sm text-white/70 hover:text-white transition-colors">How Lessons Work</a>
-              <a href="#faq" className="text-sm text-white/70 hover:text-white transition-colors">FAQs</a>
-              <a href="#become-tutor" className="text-sm text-white/70 hover:text-white transition-colors">Become a Tutor</a>
-              <a href="#about" className="text-sm text-white/70 hover:text-white transition-colors">About Us</a>
-            </nav>
-            <div className="flex items-center gap-3">
-              <Link href="/login" className="text-sm text-white/80 hover:text-white transition-colors">Log in</Link>
-              <Button size="sm" className="bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold" render={<Link href="/signup" />}>Sign up</Button>
-            </div>
-          </div>
-        </StickyNav>
+        <PublicNav />
       )}
 
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="hero" fields={heroFields} content={hero}>
@@ -852,17 +838,7 @@ export default async function HomePage() {
 }
 
 function FaqItem({ question, answer }: { question: string; answer: string }) {
-  return (
-    <details className="group rounded-xl bg-navy-800 ring-1 ring-white/10 px-6 py-4">
-      <summary className="flex cursor-pointer items-center justify-between font-medium text-white">
-        {question}
-        <span className="ml-4 shrink-0 text-gold-300/60 transition-transform group-open:rotate-180">
-          <ChevronDown />
-        </span>
-      </summary>
-      <p className="mt-3 text-sm text-gold-100/60 leading-relaxed">{answer}</p>
-    </details>
-  );
+  return <FaqItemClient question={question} answer={answer} />;
 }
 
 function CheckMark() {
@@ -873,10 +849,4 @@ function CheckMark() {
   );
 }
 
-function ChevronDown() {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  );
-}
+

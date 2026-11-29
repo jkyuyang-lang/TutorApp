@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { AppNav } from "@/components/app-nav";
-import { Button } from "@/components/ui/button";
+import { PublicShellNav } from "@/components/public-shell-nav";
 
 export async function PublicShell({
   children,
@@ -46,22 +46,7 @@ export async function PublicShell({
       {user && authProfile ? (
         <AppNav user={user} profile={authProfile} />
       ) : (
-        <header className="sticky top-0 z-50 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
-            <Link href="/" className="text-lg font-bold tracking-tight">TutorApp</Link>
-            <nav className="hidden items-center gap-6 sm:flex">
-              <Link href="/#hero-search" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Find a Tutor</Link>
-              <Link href="/#faq" className="text-sm text-muted-foreground hover:text-foreground transition-colors">How Lessons Work</Link>
-              <Link href="/#faq" className="text-sm text-muted-foreground hover:text-foreground transition-colors">FAQs</Link>
-              <Link href="/apply" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Become a Tutor</Link>
-              <Link href="/#about" className="text-sm text-muted-foreground hover:text-foreground transition-colors">About Us</Link>
-            </nav>
-            <div className="flex items-center gap-3">
-              <Link href="/login" className="text-sm text-muted-foreground hover:text-foreground transition-colors">Log in</Link>
-              <Button size="sm" render={<Link href="/signup" />}>Sign up</Button>
-            </div>
-          </div>
-        </header>
+        <PublicShellNav />
       )}
 
       <main className="flex-1">

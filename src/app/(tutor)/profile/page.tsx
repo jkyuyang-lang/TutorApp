@@ -1727,7 +1727,147 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
 
         </>)}
       </form>
+
+      {/* Direct Deposit — outside the form, has its own API calls */}
+      <DirectDepositCard targetProfileId={targetProfileId} />
     </div>
+  );
+}
+
+function DirectDepositCard({ targetProfileId }: { targetProfileId?: string }) {
+  const [status, setStatus] = useState<{
+    connected: boolean;
+    onboarding_complete: boolean;
+    payouts_enabled: boolean;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const profileParam = targetProfileId ? `?profileId=${targetProfileId}` : "";
+
+  const fetchStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/stripe/connect/status${profileParam}`);
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = { error: text || `Status check failed (${res.status})` }; }
+      if (res.ok) {
+        setStatus(data);
+      } else {
+        setError(data.error || `Status check failed (${res.status})`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load status");
+    } finally {
+      setLoading(false);
+    }
+  }, [profileParam]);
+
+  useEffect(() => {
+    fetchStatus();
+  }, [fetchStatus]);
+
+  async function handleOnboard() {
+    setActionLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/stripe/connect/onboard${profileParam}`, { method: "POST" });
+      const data = await res.json();
+      if (data.url) {
+        window.location.href = data.url;
+      } else {
+        setError(data.error || "Failed to start onboarding");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start onboarding");
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  async function handleDashboard() {
+    setActionLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/stripe/connect/dashboard${profileParam}`, { method: "POST" });
+      const data = await res.json();
+      if (data.url) {
+        window.open(data.url, "_blank");
+      } else {
+        setError(data.error || "Failed to open dashboard");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to open dashboard");
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
+  return (
+    <CollapsibleCard title="Direct Deposit">
+      <CardContent className="space-y-4">
+        {error && (
+          <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+        {loading ? (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        ) : !status?.connected ? (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Connect your bank account to receive direct deposits on the 1st and 15th of each month.
+            </p>
+            <Button
+              type="button"
+              onClick={handleOnboard}
+              disabled={actionLoading}
+              size="sm"
+            >
+              {actionLoading ? "Setting up..." : "Set Up Direct Deposit"}
+            </Button>
+          </div>
+        ) : !status.onboarding_complete ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="inline-block h-2 w-2 rounded-full bg-yellow-400" />
+              <span className="text-sm font-medium">Setup incomplete</span>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              You started the setup but didn&apos;t finish. Please complete your bank account details.
+            </p>
+            <Button
+              type="button"
+              onClick={handleOnboard}
+              disabled={actionLoading}
+              size="sm"
+            >
+              {actionLoading ? "Loading..." : "Complete Setup"}
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2">
+              <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+              <span className="text-sm font-medium">Bank account connected</span>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Payouts are issued on the 1st and 15th of each month via direct deposit.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleDashboard}
+              disabled={actionLoading}
+              size="sm"
+            >
+              {actionLoading ? "Loading..." : "View Payout Dashboard"}
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </CollapsibleCard>
   );
 }
 

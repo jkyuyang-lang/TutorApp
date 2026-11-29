@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { OtpInput } from "@/components/otp-input";
 
 const DEGREE_LEVELS = [
   "Associate's",
@@ -27,8 +36,44 @@ export default function ApplyPage() {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [degreeLevel, setDegreeLevel] = useState("");
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [dragging, setDragging] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [submittedEmail, setSubmittedEmail] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+  const [otpError, setOtpError] = useState<string | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [applicationId, setApplicationId] = useState<string | null>(null);
+
+  const handleFile = useCallback((file: File) => {
+    const allowed = ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+    if (!allowed.includes(file.type)) {
+      setError("Please upload a PDF, DOC, or DOCX file.");
+      return;
+    }
+    setResumeFile(file);
+    setError(null);
+  }, []);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  }, [handleFile]);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragging(true);
+  }, []);
+
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+  }, []);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -46,12 +91,12 @@ export default function ApplyPage() {
       return;
     }
 
-    const resume = formData.get("resume") as File;
-    if (!resume || resume.size === 0) {
+    if (!resumeFile) {
       setError("Please upload your resume.");
       setSubmitting(false);
       return;
     }
+    formData.set("resume", resumeFile);
 
     try {
       const res = await fetch("/api/apply", {
@@ -59,13 +104,15 @@ export default function ApplyPage() {
         body: formData,
       });
 
+      const data = await res.json();
       if (!res.ok) {
-        const data = await res.json();
         setError(data.error || "Something went wrong. Please try again.");
         setSubmitting(false);
         return;
       }
 
+      setApplicationId(data.id ?? null);
+      setSubmittedEmail(formData.get("email") as string);
       setSubmitted(true);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -73,45 +120,119 @@ export default function ApplyPage() {
     }
   }
 
-  if (submitted) {
+  async function handleVerifyOtp() {
+    setOtpError(null);
+    setVerifying(true);
+    try {
+      const res = await fetch("/api/apply/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: applicationId, email: submittedEmail, code: otpCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpError(data.error || "Invalid code. Please try again.");
+        setVerifying(false);
+        return;
+      }
+      setOtpVerified(true);
+    } catch {
+      setOtpError("Something went wrong. Please try again.");
+      setVerifying(false);
+    }
+  }
+
+  async function handleResendOtp() {
+    setResending(true);
+    setOtpError(null);
+    try {
+      const res = await fetch("/api/apply/resend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: applicationId, email: submittedEmail }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        setOtpError(data.error || "Failed to resend code.");
+      }
+    } catch {
+      setOtpError("Failed to resend code.");
+    }
+    setResending(false);
+  }
+
+  if (submitted && !otpVerified) {
     return (
-      <div className="min-h-screen bg-background">
-        <header className="border-b">
-          <div className="mx-auto flex h-16 max-w-3xl items-center px-6">
-            <Link href="/" className="text-lg font-bold tracking-tight">TutorApp</Link>
+      <Card>
+        <CardHeader className="text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-muted mb-2">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-muted-foreground">
+              <rect width="20" height="16" x="2" y="4" rx="2" />
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+            </svg>
           </div>
-        </header>
-        <div className="mx-auto max-w-xl px-6 py-20 text-center space-y-4">
+          <CardTitle>Verify your email</CardTitle>
+          <CardDescription>
+            We&apos;ve sent a 6-digit code to your email. Enter it below to complete your application.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {otpError && (
+            <p className="text-sm text-destructive bg-destructive/10 rounded-md px-3 py-2">{otpError}</p>
+          )}
+          <div className="flex items-center justify-center gap-3">
+            <Label required className="whitespace-nowrap">Verification code</Label>
+            <OtpInput length={6} value={otpCode} onChange={setOtpCode} />
+          </div>
+        </CardContent>
+        <CardFooter className="flex flex-col gap-4">
+          <Button
+            className="w-full"
+            disabled={verifying || otpCode.length !== 6}
+            onClick={handleVerifyOtp}
+          >
+            {verifying ? "Verifying..." : "Verify & Submit"}
+          </Button>
+          <button
+            type="button"
+            onClick={handleResendOtp}
+            disabled={resending}
+            className="text-sm text-muted-foreground hover:underline"
+          >
+            {resending ? "Resending..." : "Didn\u2019t receive a code? Resend"}
+          </button>
+        </CardFooter>
+      </Card>
+    );
+  }
+
+  if (otpVerified) {
+    return (
+      <Card>
+        <CardContent className="py-16 text-center space-y-4">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-green-600"><path d="m5 12 5 5L20 7" /></svg>
           </div>
           <h1 className="text-2xl font-bold">Application Submitted!</h1>
           <p className="text-muted-foreground">
-            Thank you for your interest in joining our tutoring team. We&apos;ve sent a confirmation to your email. Someone from our team will be in touch soon.
+            Your email has been verified. Thank you for your interest in joining our tutoring team. Someone from our team will be in touch soon.
           </p>
           <Button render={<Link href="/" />}>Back to Home</Button>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b">
-        <div className="mx-auto flex h-16 max-w-3xl items-center px-6">
-          <Link href="/" className="text-lg font-bold tracking-tight">TutorApp</Link>
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-xl px-6 py-12">
-        <div className="space-y-2 mb-8">
-          <h1 className="text-3xl font-bold">Apply to Become a Tutor</h1>
-          <p className="text-muted-foreground">
-            Join our team of expert tutors. Fill out the form below and we&apos;ll review your application.
-          </p>
-        </div>
-
-        <form ref={formRef} onSubmit={handleSubmit} className="space-y-5">
+    <Card>
+      <CardHeader>
+        <CardTitle>Apply to Become a Tutor</CardTitle>
+        <CardDescription>
+          Join our team of expert tutors. Fill out the form below and we&apos;ll review your application.
+        </CardDescription>
+      </CardHeader>
+      <form ref={formRef} onSubmit={handleSubmit}>
+        <CardContent className="space-y-5">
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="first_name" required>First Name</Label>
@@ -126,6 +247,7 @@ export default function ApplyPage() {
           <div className="space-y-1.5">
             <Label htmlFor="email" required>Email</Label>
             <Input id="email" name="email" type="email" required />
+            <p className="text-xs text-muted-foreground">A verification code will be sent to this email to complete your application.</p>
           </div>
 
           <div className="space-y-1.5">
@@ -153,19 +275,60 @@ export default function ApplyPage() {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="resume" required>Resume</Label>
-            <div className="relative">
-              <Input
-                id="resume"
-                name="resume"
+            <Label required>Resume</Label>
+            <div
+              onDrop={handleDrop}
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onClick={() => fileInputRef.current?.click()}
+              className={`relative flex flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-10 cursor-pointer transition-all ${
+                dragging
+                  ? "border-gold-400 bg-gold-400/10 scale-[1.01]"
+                  : resumeFile
+                    ? "border-green-400 bg-green-50"
+                    : "border-muted-foreground/30 hover:border-gold-400 hover:bg-gold-400/5"
+              }`}
+            >
+              <input
+                ref={fileInputRef}
                 type="file"
                 accept=".pdf,.doc,.docx"
-                required
-                onChange={(e) => setFileName(e.target.files?.[0]?.name || null)}
-                className="cursor-pointer"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleFile(file);
+                }}
               />
-              {fileName && (
-                <p className="text-xs text-muted-foreground mt-1">{fileName}</p>
+              {resumeFile ? (
+                <>
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-green-100 mb-3">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-green-600">
+                      <path d="m5 12 5 5L20 7" />
+                    </svg>
+                  </div>
+                  <p className="text-sm font-semibold">{resumeFile.name}</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {(resumeFile.size / 1024).toFixed(0)} KB ·{" "}
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setResumeFile(null); }} className="text-destructive hover:underline font-medium">
+                      Remove
+                    </button>
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted mb-3">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-muted-foreground">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="17 8 12 3 7 8" />
+                      <line x1="12" x2="12" y1="3" y2="15" />
+                    </svg>
+                  </div>
+                  <p className="text-sm">
+                    <span className="font-semibold text-primary underline underline-offset-4">Click to browse</span>
+                    <span className="text-muted-foreground"> or drag and drop</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground mt-1.5">PDF, DOC, or DOCX (max 10 MB)</p>
+                </>
               )}
             </div>
           </div>
@@ -183,12 +346,16 @@ export default function ApplyPage() {
           {error && (
             <p className="text-sm text-destructive bg-destructive/10 rounded-md px-3 py-2">{error}</p>
           )}
-
+        </CardContent>
+        <CardFooter className="flex flex-col gap-4">
           <Button type="submit" className="w-full" disabled={submitting}>
             {submitting ? "Submitting..." : "Submit Application"}
           </Button>
-        </form>
-      </div>
-    </div>
+          <Link href="/" className="text-sm text-muted-foreground hover:underline">
+            Back to home
+          </Link>
+        </CardFooter>
+      </form>
+    </Card>
   );
 }

@@ -82,7 +82,14 @@ export async function POST(req: NextRequest) {
   const startDate = new Date(lesson.starts_at);
 
   try {
-    const paymentIntent = await stripe.paymentIntents.create({
+    // Check if tutor has a connected Stripe account for direct deposit
+    const { data: tutor } = await adminClient
+      .from("tutors")
+      .select("stripe_account_id, stripe_onboarding_complete")
+      .eq("id", lesson.tutor_id)
+      .single();
+
+    const paymentIntentParams: Parameters<typeof stripe.paymentIntents.create>[0] = {
       amount: amountCents,
       currency: "usd",
       description: `${subjectName} — ${durationMin} min lesson for ${learnerName} on ${startDate.toLocaleDateString(undefined, {
@@ -98,7 +105,15 @@ export async function POST(req: NextRequest) {
       },
       receipt_email: user.email ?? undefined,
       automatic_payment_methods: { enabled: true },
-    });
+    };
+
+    // If tutor has completed Stripe Connect onboarding, set up for later transfer
+    // Funds are collected by platform and transferred on 1st/15th via cron
+    if (tutor?.stripe_account_id && tutor.stripe_onboarding_complete) {
+      paymentIntentParams.transfer_group = `lesson_${lesson_id}`;
+    }
+
+    const paymentIntent = await stripe.paymentIntents.create(paymentIntentParams);
 
     return NextResponse.json({
       clientSecret: paymentIntent.client_secret,

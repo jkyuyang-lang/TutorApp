@@ -1,0 +1,3 @@
+Replace this file with the actual verification file from your Stripe Dashboard.
+Go to: Stripe Dashboard > Settings > Payment Methods > Apple Pay > Add Domain
+Stripe will provide the domain association file content to place here.

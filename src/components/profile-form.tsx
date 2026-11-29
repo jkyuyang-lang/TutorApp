@@ -12,11 +12,14 @@ import { TimeZonePicker } from "@/components/timezone-picker";
 
 interface ProfileFormProps {
   profileId: string;
+  /** When provided, this email is displayed instead of the logged-in user's email.
+   *  Use this when an admin is viewing another user's profile. */
+  email?: string;
   onSaved?: () => void;
 }
 
-export function ProfileForm({ profileId, onSaved }: ProfileFormProps) {
-  const [email, setEmail] = useState("");
+export function ProfileForm({ profileId, email: emailProp, onSaved }: ProfileFormProps) {
+  const [email, setEmail] = useState(emailProp ?? "");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
@@ -26,8 +29,12 @@ export function ProfileForm({ profileId, onSaved }: ProfileFormProps) {
 
   const load = useCallback(async () => {
     const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user?.email) setEmail(user.email);
+
+    // Only fetch the logged-in user's email if no email was provided via props
+    if (!emailProp) {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user?.email) setEmail(user.email);
+    }
 
     const { data } = await supabase
       .from("profiles")
@@ -42,7 +49,7 @@ export function ProfileForm({ profileId, onSaved }: ProfileFormProps) {
       setPhone(data.phone ?? "");
       setTimeZone(data.time_zone ?? "");
     }
-  }, [profileId]);
+  }, [profileId, emailProp]);
 
   useEffect(() => {
     load();

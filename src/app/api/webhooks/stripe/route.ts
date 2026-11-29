@@ -83,6 +83,45 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Handle payment_intent.succeeded (from PaymentElement flow)
+  if (event.type === "payment_intent.succeeded") {
+    const paymentIntent = event.data.object as Stripe.PaymentIntent;
+    const { lesson_id, payer_id, tutor_id, amount_cents } = paymentIntent.metadata ?? {};
+
+    if (lesson_id) {
+      // Confirm the lesson
+      await supabase
+        .from("lessons")
+        .update({ status: "confirmed", hold_expires_at: null })
+        .eq("id", lesson_id)
+        .eq("status", "held");
+
+      // Upsert payment record
+      await supabase.from("payments").upsert(
+        {
+          lesson_id,
+          payer_id: payer_id!,
+          tutor_id: tutor_id!,
+          stripe_payment_intent_id: paymentIntent.id,
+          amount_cents: parseInt(amount_cents || "0", 10),
+          status: "succeeded",
+        },
+        { onConflict: "stripe_payment_intent_id", ignoreDuplicates: true }
+      );
+    }
+  }
+
+  // Handle Stripe Connect account updates
+  if (event.type === "account.updated") {
+    const account = event.data.object as Stripe.Account;
+    if (account.details_submitted) {
+      await supabase
+        .from("tutors")
+        .update({ stripe_onboarding_complete: true })
+        .eq("stripe_account_id", account.id);
+    }
+  }
+
   if (event.type === "checkout.session.expired") {
     const session = event.data.object as Stripe.Checkout.Session;
     const { lesson_id } = session.metadata ?? {};

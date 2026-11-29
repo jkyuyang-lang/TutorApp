@@ -155,7 +155,7 @@ export default async function TutorPublicProfilePage({
                   )}
                 </div>
                 <Button size="md" className="w-full sm:w-auto" render={<Link href={bookUrl} />}>
-                  Find a tutor
+                  Book a lesson
                 </Button>
               </div>
 
@@ -293,7 +293,7 @@ export default async function TutorPublicProfilePage({
               Pick a subject, choose a time, and start learning. No commitments required.
             </p>
             <Button size="lg" className="bg-gold-400 text-navy-900 hover:bg-gold-300" render={<Link href={bookUrl} />}>
-              Find a tutor
+              Book a lesson
             </Button>
           </div>
         </section>

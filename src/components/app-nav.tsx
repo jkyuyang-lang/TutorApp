@@ -4,7 +4,8 @@ declare global {
   interface Window { __loggingOut?: boolean; }
 }
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -61,6 +62,43 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, [transparent]);
+
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileMounted, setMobileMounted] = useState(false);
+  const [mobileVisible, setMobileVisible] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
+
+  // Close mobile menu on route change
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  // Lock body scroll and manage mount lifecycle for animation
+  useEffect(() => {
+    if (mobileOpen) {
+      setMobileMounted(true);
+      document.body.style.overflow = "hidden";
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => setMobileVisible(true));
+      });
+    } else {
+      setMobileVisible(false);
+      document.body.style.overflow = "";
+    }
+    return () => { document.body.style.overflow = ""; };
+  }, [mobileOpen]);
+
+  // Close mobile menu on click outside
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function handleClick(e: MouseEvent) {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [mobileOpen]);
 
   const links = profile?.role === "superadmin" ? superadminLinks : profile?.role === "tutor" ? tutorLinks : clientLinks;
   const initials = profile?.full_name
@@ -211,11 +249,14 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
   }
 
   return (
+    <>
     <header
-      className={`sticky top-0 z-50 transition-all duration-300 ${
-        transparent && !scrolled
-          ? "bg-transparent border-b border-transparent"
-          : "border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
+      className={`sticky top-0 z-[60] transition-all duration-300 ${
+        mobileOpen
+          ? "bg-navy-900 border-b border-white/10"
+          : transparent && !scrolled
+            ? "bg-transparent border-b border-transparent"
+            : "border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
       }`}
     >
       <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -223,7 +264,7 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
           <Link href={profile?.role === "tutor" || profile?.role === "superadmin" ? "/dashboard" : "/"} className={`font-semibold transition-colors ${isTransparentTop ? "text-white" : ""}`}>
             TutorApp
           </Link>
-          <nav className="hidden gap-4 sm:flex">
+          <nav className="hidden gap-4 md:flex">
             {links.map((link) => (
               <Link
                 key={link.href}
@@ -258,7 +299,7 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
               <Avatar className="h-7 w-7">
                 <AvatarFallback className={`text-xs transition-colors ${isTransparentTop ? "bg-white/20 text-white group-hover:bg-white/30" : "bg-primary text-primary-foreground group-hover:bg-primary/80"}`}>{initials}</AvatarFallback>
               </Avatar>
-              <span className={`hidden text-sm sm:inline transition-colors ${isTransparentTop ? "text-white/80 group-hover:text-white" : "text-muted-foreground group-hover:text-foreground"}`}>{profile?.full_name ? `${profile.full_name.split(" ")[0]} ${profile.full_name.split(" ").slice(1).map((n) => n[0]).join("").toUpperCase()}.` : ""}</span>
+              <span className={`hidden text-sm md:inline transition-colors ${isTransparentTop ? "text-white/80 group-hover:text-white" : "text-muted-foreground group-hover:text-foreground"}`}>{profile?.full_name ? `${profile.full_name.split(" ")[0]} ${profile.full_name.split(" ").slice(1).map((n) => n[0]).join("").toUpperCase()}.` : ""}</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <div className="px-1.5 py-1">
@@ -279,35 +320,74 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
               <DropdownMenuItem onClick={handleLogout}>Log out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          {/* Hamburger / X morphing toggle */}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            className={`md:hidden relative w-5 h-5 transition-colors ${isTransparentTop || mobileOpen ? "text-white hover:text-white/80" : "text-foreground hover:text-foreground/80"}`}
+            aria-label="Toggle menu"
+          >
+            <span className={`absolute left-0 top-[4px] block h-0.5 w-5 bg-current transition-all duration-300 origin-center ${mobileOpen ? "translate-y-[5px] rotate-45" : ""}`} />
+            <span className={`absolute left-0 top-[9px] block h-0.5 w-5 bg-current transition-opacity duration-300 ${mobileOpen ? "opacity-0" : ""}`} />
+            <span className={`absolute left-0 top-[14px] block h-0.5 w-5 bg-current transition-all duration-300 origin-center ${mobileOpen ? "-translate-y-[5px] -rotate-45" : ""}`} />
+          </button>
         </div>
       </div>
 
-      {/* Mobile nav */}
-      <nav className={`flex gap-1 overflow-x-auto px-4 sm:hidden ${isTransparentTop ? "border-t border-white/10" : "border-t"}`}>
-        {links.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            className={`relative whitespace-nowrap px-3 py-2 text-sm transition-colors ${
-              isTransparentTop
-                ? pathname.startsWith(link.href)
-                  ? "border-b-2 border-white text-white font-medium"
-                  : "text-white/70"
-                : pathname.startsWith(link.href)
-                  ? "border-b-2 border-primary text-foreground font-medium"
-                  : "text-muted-foreground"
-            }`}
-          >
-            {link.label}
-            {link.href === "/messages" && unreadMessages > 0 && (
-              <span className="absolute -top-0.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                {unreadMessages > 99 ? "99+" : unreadMessages}
-              </span>
-            )}
-          </Link>
-        ))}
-      </nav>
     </header>
+
+    {/* Mobile fullscreen menu — portaled to body, slides below nav bar */}
+    {mobileMounted && createPortal(
+      <div
+        ref={mobileMenuRef}
+        className={`fixed inset-0 z-50 md:hidden flex flex-col pt-14 transition-transform duration-300 ease-in-out ${
+          mobileVisible ? "translate-y-0" : "-translate-y-full"
+        } bg-navy-900`}
+        onTransitionEnd={() => { if (!mobileOpen) setMobileMounted(false); }}
+      >
+        <nav className="flex flex-col px-4 py-4 flex-1">
+          {links.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className={`relative flex items-center justify-between rounded-md px-3 py-3.5 text-lg transition-colors ${
+                pathname.startsWith(link.href)
+                  ? "text-white font-medium bg-white/10"
+                  : "text-white/80 hover:text-white hover:bg-white/5"
+              }`}
+            >
+              {link.label}
+              {link.href === "/messages" && unreadMessages > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-bold text-destructive-foreground">
+                  {unreadMessages > 99 ? "99+" : unreadMessages}
+                </span>
+              )}
+            </Link>
+          ))}
+        </nav>
+      </div>,
+      document.body
+    )}
+    </>
+  );
+}
+
+function MenuIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="4" x2="20" y1="12" y2="12" />
+      <line x1="4" x2="20" y1="6" y2="6" />
+      <line x1="4" x2="20" y1="18" y2="18" />
+    </svg>
+  );
+}
+
+function XIcon() {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
   );
 }
 

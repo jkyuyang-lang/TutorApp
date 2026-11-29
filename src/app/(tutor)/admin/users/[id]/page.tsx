@@ -559,7 +559,7 @@ export default function AdminUserDetailPage() {
       {/* Settings Tab */}
       {activeTab === "settings" && (
         <div className="space-y-6">
-          <ProfileForm profileId={profile.id} onSaved={loadData} />
+          <ProfileForm profileId={profile.id} email={profile.email} onSaved={loadData} />
           {isClient && (
             <CollapsibleCard title="Learners" description="Manage learners for this account.">
               <CardContent>

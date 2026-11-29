@@ -42,8 +42,12 @@ export async function POST(req: NextRequest) {
       .from("resumes")
       .getPublicUrl(filename);
 
-    // Insert application
-    const { error: insertError } = await supabase
+    // Generate OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 min
+
+    // Insert application with OTP (unverified)
+    const { data: application, error: insertError } = await supabase
       .from("tutor_applications")
       .insert({
         first_name: firstName,
@@ -55,21 +59,36 @@ export async function POST(req: NextRequest) {
         resume_url: urlData.publicUrl,
         linkedin_url: linkedinUrl || null,
         why_good_fit: whyGoodFit || null,
-      });
+        otp_code: otp,
+        otp_expires_at: otpExpiresAt,
+        email_verified: false,
+      })
+      .select("id")
+      .single();
 
-    if (insertError) {
+    if (insertError || !application) {
       return NextResponse.json({ error: "Failed to submit application" }, { status: 500 });
     }
 
-    // Send confirmation email
-    const emailContent = tutorApplicationReceivedEmail({ firstName });
+    // Send OTP verification email
     await sendEmail({
       to: email,
-      subject: emailContent.subject,
-      html: emailContent.html,
+      subject: "Verify your email — TutorApp Application",
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px;">
+          <h2 style="color: #111; margin: 0 0 8px;">Verify your email</h2>
+          <p style="color: #555; font-size: 15px; line-height: 1.5;">
+            Hi ${firstName}, enter this code to complete your tutor application:
+          </p>
+          <div style="background: #f7f7f7; border-radius: 8px; padding: 20px; margin: 20px 0; text-align: center;">
+            <span style="font-size: 32px; font-weight: bold; letter-spacing: 0.3em; color: #111; font-family: monospace;">${otp}</span>
+          </div>
+          <p style="color: #888; font-size: 13px;">This code expires in 10 minutes.</p>
+        </div>
+      `,
     });
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, id: application.id });
   } catch {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

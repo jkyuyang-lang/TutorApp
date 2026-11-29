@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { GradeLevelSelect } from "@/components/grade-level-select";
 import {
   Card,
   CardContent,
@@ -126,12 +127,10 @@ export default function InquiryPage() {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="grade">Learner&apos;s grade (optional)</Label>
-              <Input
-                id="grade"
+              <Label>Learner&apos;s grade (optional)</Label>
+              <GradeLevelSelect
                 value={learnerGrade}
-                onChange={(e) => setLearnerGrade(e.target.value)}
-                placeholder="e.g., 10th grade"
+                onChange={setLearnerGrade}
               />
             </div>
             <div className="space-y-2">

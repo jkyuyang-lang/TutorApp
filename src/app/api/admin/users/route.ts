@@ -117,6 +117,59 @@ export async function POST(req: NextRequest) {
   });
 
   if (authError) {
+    // If the email already exists, offer to update the existing user's role
+    if (authError.message.includes("already been registered")) {
+      // Find existing user by email
+      const { data: listData } = await supabase.auth.admin.listUsers();
+      const existingUser = listData?.users?.find((u) => u.email === email);
+
+      if (existingUser) {
+        const { data: existingProfile } = await supabase
+          .from("profiles")
+          .select("id, role, full_name")
+          .eq("user_id", existingUser.id)
+          .single();
+
+        if (existingProfile) {
+          // Update the role
+          await supabase
+            .from("profiles")
+            .update({ role, full_name, phone: phone || null, time_zone: time_zone || existingProfile.full_name })
+            .eq("id", existingProfile.id);
+
+          // Update password if provided
+          if (password) {
+            await supabase.auth.admin.updateUserById(existingUser.id, { password });
+          }
+
+          // Ensure tutor record exists if upgrading to tutor/superadmin
+          if (role === "tutor" || role === "superadmin") {
+            const { data: existingTutor } = await supabase
+              .from("tutors")
+              .select("id")
+              .eq("profile_id", existingProfile.id)
+              .single();
+
+            if (!existingTutor) {
+              await supabase.from("tutors").insert({
+                profile_id: existingProfile.id,
+                buffer_minutes: 10,
+                min_notice_hours: 12,
+                booking_window_days: 60,
+              });
+            }
+          }
+
+          return NextResponse.json({
+            success: true,
+            profile_id: existingProfile.id,
+            updated: true,
+            message: `Existing ${existingProfile.role} account updated to ${role}.`,
+          });
+        }
+      }
+    }
+
     return NextResponse.json({ error: authError.message }, { status: 400 });
   }
 
@@ -148,7 +201,6 @@ export async function POST(req: NextRequest) {
       booking_window_days: 60,
     });
   }
-
 
   return NextResponse.json({ success: true, profile_id: profile.id });
 }

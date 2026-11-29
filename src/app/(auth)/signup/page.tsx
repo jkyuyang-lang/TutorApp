@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/password-input";
 import { formatPhone } from "@/lib/phone";
+import { OtpInput } from "@/components/otp-input";
 import {
   Card,
   CardContent,
@@ -31,55 +32,8 @@ export default function SignUpPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [checkEmail, setCheckEmail] = useState(false);
-  const [otpDigits, setOtpDigits] = useState<string[]>(Array(8).fill(""));
+  const [otpCode, setOtpCode] = useState("");
   const [verifying, setVerifying] = useState(false);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  const otpCode = otpDigits.join("");
-
-  const handleOtpChange = useCallback((index: number, value: string) => {
-    // Handle paste of full code
-    if (value.length > 1) {
-      const digits = value.replace(/\D/g, "").slice(0, 8).split("");
-      const newDigits = [...otpDigits];
-      digits.forEach((d, i) => {
-        if (index + i < 8) newDigits[index + i] = d;
-      });
-      setOtpDigits(newDigits);
-      const nextIndex = Math.min(index + digits.length, 7);
-      inputRefs.current[nextIndex]?.focus();
-      return;
-    }
-
-    // Single digit
-    const digit = value.replace(/\D/g, "");
-    const newDigits = [...otpDigits];
-    newDigits[index] = digit;
-    setOtpDigits(newDigits);
-
-    if (digit && index < 7) {
-      inputRefs.current[index + 1]?.focus();
-    }
-  }, [otpDigits]);
-
-  const handleOtpKeyDown = useCallback((index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Backspace" && !otpDigits[index] && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    }
-  }, [otpDigits]);
-
-  const handleOtpPaste = useCallback((e: React.ClipboardEvent) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 8);
-    if (pasted) {
-      const digits = pasted.split("");
-      const newDigits = Array(8).fill("");
-      digits.forEach((d, i) => { newDigits[i] = d; });
-      setOtpDigits(newDigits);
-      const nextIndex = Math.min(digits.length, 7);
-      inputRefs.current[nextIndex]?.focus();
-    }
-  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -199,24 +153,8 @@ export default function SignUpPage() {
           )}
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <div className="flex items-center justify-center gap-3">
-              <Label required className="shrink-0">Verification code</Label>
-              <div className="flex gap-2" onPaste={handleOtpPaste}>
-                {otpDigits.map((digit, i) => (
-                  <input
-                    key={i}
-                    ref={(el) => { inputRefs.current[i] = el; }}
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete={i === 0 ? "one-time-code" : "off"}
-                    maxLength={1}
-                    value={digit}
-                    onChange={(e) => handleOtpChange(i, e.target.value)}
-                    onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                    className="h-12 w-10 rounded-lg border border-input bg-white text-center text-lg font-semibold focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 outline-none transition-colors"
-                    autoFocus={i === 0}
-                  />
-                ))}
-              </div>
+              <Label required className="whitespace-nowrap">Verification code</Label>
+              <OtpInput length={8} value={otpCode} onChange={setOtpCode} />
             </div>
             <Button type="submit" className="w-full" disabled={verifying || otpCode.length < 8}>
               {verifying ? "Verifying..." : "Verify"}
