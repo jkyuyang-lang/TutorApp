@@ -313,7 +313,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
 
             {canJoin && meetingLink && (
               <Button className="w-full mt-2" size="md" render={<a href={meetingLink} target="_blank" rel="noopener noreferrer" />}>
-                Join Lesson
+                Join lesson
               </Button>
             )}
 
@@ -336,7 +336,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
 
             {["completed", "canceled", "late_cancel", "no_show"].includes(lesson.status as string) && (
               <Button className="w-full mt-2" variant="outline" onClick={() => { onClose(); router.push(`/book?tutor_id=${lesson.tutor_id}`); }}>
-                Book Another Lesson
+                Book another lesson
               </Button>
             )}
           </div>

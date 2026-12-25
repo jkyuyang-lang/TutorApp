@@ -257,13 +257,13 @@ export default async function BrowsePage({
                     {/* Actions */}
                     <div className="flex flex-wrap gap-3 pt-4">
                       <Button render={<Link href={`/book?tutor_id=${t.slug || t.tutorId}`} />}>
-                        Find a Tutor
+                        Book a lesson
                       </Button>
                       <Button
                         variant="outline"
                         render={<Link href={`/tutor/${t.slug || t.tutorId}`} />}
                       >
-                        View Profile
+                        View profile
                       </Button>
                     </div>
                   </div>

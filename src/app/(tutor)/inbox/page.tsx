@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { TabBar } from "@/components/tab-bar";
 import { EmptyState } from "@/components/empty-state";
 
 interface InquiryMessage {
@@ -140,8 +139,33 @@ export default function InboxPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Inbox & Inquiries</h1>
 
-      <TabBar tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
+      <div className="flex gap-8">
+        {/* Left sidebar filter nav */}
+        <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveTab(t.key)}
+              className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
+                activeTab === t.key
+                  ? "bg-primary/10 text-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              }`}
+            >
+              <span>{t.label}</span>
+              <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${
+                activeTab === t.key
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground"
+              }`}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+        </nav>
 
+        <div className="flex-1 min-w-0 space-y-6">
       {displayList.length === 0 ? (
         <EmptyState
           message={activeTab === "active"
@@ -246,7 +270,7 @@ export default function InboxPage() {
                           disabled={sending || !replyText.trim()}
                           onClick={() => sendReply(inq.id)}
                         >
-                          {sending ? "Sending..." : "Send Reply"}
+                          {sending ? "Sending..." : "Send reply"}
                         </Button>
                         <Button
                           size="sm"
@@ -307,6 +331,8 @@ export default function InboxPage() {
           ))}
         </div>
       )}
+        </div>
+      </div>
     </div>
   );
 }

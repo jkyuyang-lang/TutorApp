@@ -133,7 +133,7 @@ export default async function TutorPublicProfilePage({
         {/* ============================================================ */}
         {/* HERO — Profile + Book CTA                                    */}
         {/* ============================================================ */}
-        <section className="bg-background border-b">
+        <section className="bg-white border-b">
           <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
             <div className="flex flex-col sm:flex-row gap-8">
               {/* Left: avatar + stats */}

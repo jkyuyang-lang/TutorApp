@@ -11,9 +11,10 @@ import { CollapsibleCard } from "@/components/collapsible-card";
 interface ChangePasswordFormProps {
   profileId?: string;
   email?: string;
+  sectionId?: string;
 }
 
-export function ChangePasswordForm({ profileId, email }: ChangePasswordFormProps) {
+export function ChangePasswordForm({ profileId, email, sectionId }: ChangePasswordFormProps) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -88,6 +89,7 @@ export function ChangePasswordForm({ profileId, email }: ChangePasswordFormProps
   if (profileId) {
     return (
       <CollapsibleCard
+        id={sectionId}
         title="Password Reset"
         description="Send a password reset link to the user."
       >
@@ -109,7 +111,7 @@ export function ChangePasswordForm({ profileId, email }: ChangePasswordFormProps
         </CardContent>
         <CardFooter className="flex justify-end">
           <Button size="sm" onClick={handleSendResetLink} disabled={saving}>
-            {saving ? "Sending..." : "Send Reset Link"}
+            {saving ? "Sending..." : "Send reset link"}
           </Button>
         </CardFooter>
       </CollapsibleCard>
@@ -118,6 +120,7 @@ export function ChangePasswordForm({ profileId, email }: ChangePasswordFormProps
 
   return (
     <CollapsibleCard
+      id={sectionId}
       title="Change Password"
       description="Update your account password."
     >

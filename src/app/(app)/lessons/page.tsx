@@ -11,7 +11,6 @@ import { MessageCircle } from "lucide-react";
 import { SubjectSearch, type SearchableSubject } from "@/components/subject-search";
 import { LessonDetailModal } from "@/components/lesson-detail-modal";
 import { DataTable, type Column } from "@/components/data-table";
-import { TabBar } from "@/components/tab-bar";
 import { formatShortDate, formatTimeRange } from "@/lib/format";
 import { LoadingPlaceholder } from "@/components/loading-placeholder";
 import { EmptyState } from "@/components/empty-state";
@@ -252,8 +251,33 @@ export default function LessonsPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Lessons</h1>
 
-      <TabBar tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
+      <div className="flex gap-8">
+        {/* Left sidebar filter nav */}
+        <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveTab(t.key)}
+              className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
+                activeTab === t.key
+                  ? "bg-primary/10 text-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              }`}
+            >
+              <span>{t.label}</span>
+              <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${
+                activeTab === t.key
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground"
+              }`}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+        </nav>
 
+        <div className="flex-1 min-w-0 space-y-6">
       {displayedLessons.length === 0 ? (
         <Card className="overflow-visible">
           <CardContent className="py-6 space-y-4">
@@ -286,6 +310,8 @@ export default function LessonsPage() {
           emptyMessage="No lessons found."
         />
       )}
+        </div>
+      </div>
 
       <LessonDetailModal lessonId={detailLessonId} onClose={() => setDetailLessonId(null)} />
     </div>

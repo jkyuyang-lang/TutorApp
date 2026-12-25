@@ -417,7 +417,7 @@ export function SectionEditor({
                 Cancel
               </Button>
               <Button type="button" onClick={save} disabled={saving}>
-                {saving ? "Saving..." : "Save Changes"}
+                {saving ? "Saving..." : "Save changes"}
               </Button>
             </div>
           </div>

@@ -349,7 +349,7 @@ export default function ApplyPage() {
         </CardContent>
         <CardFooter className="flex flex-col gap-4">
           <Button type="submit" className="w-full" disabled={submitting}>
-            {submitting ? "Submitting..." : "Submit Application"}
+            {submitting ? "Submitting..." : "Submit application"}
           </Button>
           <Link href="/" className="text-sm text-muted-foreground hover:underline">
             Back to home

@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { TimeZonePicker } from "@/components/timezone-picker";
-import { TabBar } from "@/components/tab-bar";
 import { DataTable, type Column } from "@/components/data-table";
 
 interface UserRecord {
@@ -378,57 +377,80 @@ export default function AdminUsersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">User Management</h1>
-        <Button onClick={openCreate}>Add User</Button>
+        <Button onClick={openCreate}>Add user</Button>
       </div>
 
-      <TabBar
-        tabs={tabs}
-        activeTab={activeTab}
-        onChange={(key) => { setActiveTab(key as RoleTab); setPage(1); }}
-      />
+      <div className="flex gap-8">
+        {/* Left sidebar filter nav */}
+        <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => { setActiveTab(t.key as RoleTab); setPage(1); }}
+              className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
+                activeTab === t.key
+                  ? "bg-primary/10 text-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              }`}
+            >
+              <span>{t.label}</span>
+              <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${
+                activeTab === t.key
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground"
+              }`}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+        </nav>
 
-      {/* Search */}
-      <Input
-        placeholder="Search by name or phone..."
-        value={searchInput}
-        onChange={(e) => setSearchInput(e.target.value)}
-        className="max-w-xs"
-      />
+        <div className="flex-1 min-w-0 space-y-6">
+          {/* Search */}
+          <Input
+            placeholder="Search by name or phone..."
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="max-w-xs"
+          />
 
-      {/* Table */}
-      <DataTable
-        columns={columns}
-        data={loading ? [] : users}
-        rowKey={(user) => user.id}
-        onRowClick={(user) => router.push(`/admin/users/${user.id}`)}
-        emptyMessage={loading ? "Loading..." : "No users found."}
-        sortKey={sortBy}
-        sortDirection={sortOrder}
-        onSort={(key, dir) => { setSortBy(key); setSortOrder(dir); }}
-      />
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">
-            Page {page} of {totalPages} ({total} users)
-          </p>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-              Previous
-            </Button>
-            <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
-              Next
-            </Button>
-          </div>
+          {/* Table */}
+          <DataTable
+            columns={columns}
+            data={loading ? [] : users}
+            rowKey={(user) => user.id}
+            onRowClick={(user) => router.push(`/admin/users/${user.id}`)}
+            emptyMessage={loading ? "Loading..." : "No users found."}
+            sortKey={sortBy}
+            sortDirection={sortOrder}
+            onSort={(key, dir) => { setSortBy(key); setSortOrder(dir); }}
+          />
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-foreground">
+                Page {page} of {totalPages} ({total} users)
+              </p>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+                  Previous
+                </Button>
+                <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* Create User Modal */}
+      {/* Create user Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setShowModal(false)}>
           <Card className="w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
             <form onSubmit={handleSubmit}>
               <CardHeader>
-                <CardTitle>Add User</CardTitle>
+                <CardTitle>Add user</CardTitle>
                 <CardDescription>Create a new user account.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -519,7 +541,7 @@ export default function AdminUsersPage() {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={submitting}>
-                  {submitting ? "Creating..." : "Create User"}
+                  {submitting ? "Creating..." : "Create user"}
                 </Button>
               </CardFooter>
             </form>

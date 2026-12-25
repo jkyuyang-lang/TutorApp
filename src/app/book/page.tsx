@@ -60,6 +60,7 @@ export default function BookingPage() {
   const [learners, setLearners] = useState<Learner[]>([]);
   const [tutorSubjects, setTutorSubjects] = useState<TutorSubject[]>([]);
   const [tutorId, setTutorId] = useState<string>("");
+  const [tutorName, setTutorName] = useState<string | null>(null);
   const [slots, setSlots] = useState<SlotOption[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
 
@@ -158,6 +159,14 @@ export default function BookingPage() {
 
     if (tutor) {
       setTutorId(tutor.id);
+
+      // Fetch tutor name when a specific tutor is selected
+      if (paramTutorId) {
+        fetch(`/api/tutor-info?id=${encodeURIComponent(paramTutorId)}`)
+          .then((r) => r.json())
+          .then((d) => { if (d.name) setTutorName(d.name); })
+          .catch(() => {});
+      }
 
       const { data: subjects } = await supabase
         .from("tutor_subjects")
@@ -408,7 +417,7 @@ export default function BookingPage() {
         </button>
       )}
       <div>
-        <h1 className="text-2xl font-bold">Find a Tutor</h1>
+        <h1 className="text-2xl font-bold">{tutorName ? `Book a lesson with ${tutorName}` : "Find a Tutor"}</h1>
         <p className="text-muted-foreground">
           Step {stepNumber(step)} of 4 &mdash; {stepLabel(step)}
         </p>
@@ -731,7 +740,7 @@ export default function BookingPage() {
                     onClick={handleAddLearner}
                     disabled={!newLearnerName.trim() || addingLearner}
                   >
-                    {addingLearner ? "Adding..." : "Add Learner"}
+                    {addingLearner ? "Adding..." : "Add learner"}
                   </Button>
                   <Button
                     size="sm"
@@ -915,7 +924,7 @@ export default function BookingPage() {
                 disabled={submitting}
                 size="md" className="flex-1"
               >
-                {submitting ? "Confirming..." : "Confirm Booking"}
+                {submitting ? "Confirming..." : "Confirm booking"}
               </Button>
             )}
           </CardFooter>

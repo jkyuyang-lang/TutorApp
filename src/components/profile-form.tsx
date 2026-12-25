@@ -16,9 +16,10 @@ interface ProfileFormProps {
    *  Use this when an admin is viewing another user's profile. */
   email?: string;
   onSaved?: () => void;
+  sectionId?: string;
 }
 
-export function ProfileForm({ profileId, email: emailProp, onSaved }: ProfileFormProps) {
+export function ProfileForm({ profileId, email: emailProp, onSaved, sectionId }: ProfileFormProps) {
   const [email, setEmail] = useState(emailProp ?? "");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -82,7 +83,7 @@ export function ProfileForm({ profileId, email: emailProp, onSaved }: ProfileFor
   }
 
   return (
-    <CollapsibleCard title="Profile" description="Update personal information.">
+    <CollapsibleCard id={sectionId} title="Profile" description="Update personal information.">
       <CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">

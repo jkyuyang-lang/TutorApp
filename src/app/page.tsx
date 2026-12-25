@@ -227,7 +227,7 @@ export default async function HomePage() {
   /* ---------------------------------------------------------------- */
   const heroDefaults = {
     label: "Private Tutoring",
-    title: `Expert tutoring with ${firstName}`,
+    title: "Expert tutoring with TutoringHive",
     subtitle: "Personalized one-on-one lessons designed to help you master challenging subjects, build confidence, and achieve your academic goals.",
     image: "/hero.jpg",
     primaryButtonText: "Find a tutor",

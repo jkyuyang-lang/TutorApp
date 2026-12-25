@@ -46,7 +46,8 @@ export async function GET(
       id, starts_at, ends_at, status, format, focus_notes, cancel_reason,
       subjects(name),
       learners(full_name),
-      tutors(id, profile_id, profiles(full_name))
+      tutors(id, profile_id, profiles(full_name)),
+      lesson_notes(id, covered, homework, next_steps, status, published_at)
     `)
     .eq("booked_by", id)
     .not("status", "eq", "held")

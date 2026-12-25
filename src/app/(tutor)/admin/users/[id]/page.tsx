@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { DataTable, type Column } from "@/components/data-table";
 import { lessonStatusColors, roleColors } from "@/lib/status-colors";
@@ -25,13 +25,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ArrowLeft } from "lucide-react";
+import { formatShortDate } from "@/lib/format";
 import { LessonDetailModal } from "@/components/lesson-detail-modal";
-import { TabBar } from "@/components/tab-bar";
 import { ProfileForm } from "@/components/profile-form";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { ManageLearners } from "@/components/manage-learners";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { TutorProfileContent } from "@/app/(tutor)/profile/page";
+import { SectionNav } from "@/components/section-nav";
 
 interface Profile {
   id: string;
@@ -53,6 +54,15 @@ interface Learner {
   school: string | null;
 }
 
+interface LessonNote {
+  id: string;
+  covered: string | null;
+  homework: string | null;
+  next_steps: string | null;
+  status: string;
+  published_at: string | null;
+}
+
 interface Lesson {
   id: string;
   starts_at: string;
@@ -64,6 +74,7 @@ interface Lesson {
   subjects: { name: string } | null;
   learners: { full_name: string } | null;
   tutors: { id: string; profile_id: string; profiles: { full_name: string } } | null;
+  lesson_notes: LessonNote[] | null;
 }
 
 interface Payment {
@@ -114,7 +125,6 @@ type LessonFilter = "" | "confirmed" | "completed" | "canceled" | "late_cancel" 
 export default function AdminUserDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -131,7 +141,6 @@ export default function AdminUserDetailPage() {
   const [lessonFilter, setLessonFilter] = useState<LessonFilter>("");
   const [lessonSearch, setLessonSearch] = useState("");
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState(searchParams.get("tab") || "overview");
 
   useEffect(() => {
     async function check() {
@@ -301,16 +310,20 @@ export default function AdminUserDetailPage() {
   const isTutor = profile?.role === "tutor" || profile?.role === "superadmin";
   const isClient = profile?.role === "client";
 
-  const adminTabs = useMemo(() => {
-    const t = [
-      { key: "overview", label: "Overview" },
-      { key: "settings", label: "Settings" },
+  const sections = useMemo(() => {
+    const s = [
+      { id: "account", label: "Account Info" },
+      { id: "lessons", label: "Lessons" },
+      { id: "payments", label: "Payments" },
+      { id: "notes", label: "Lesson Notes" },
+      { id: "messages", label: "Messages" },
+      { id: "profile-settings", label: "Profile" },
     ];
-    if (isTutor) {
-      t.push({ key: "tutor-profile", label: "Tutor Profile" });
-    }
-    return t;
-  }, [isTutor]);
+    if (isClient) s.push({ id: "learners", label: "Learners" });
+    s.push({ id: "password", label: "Password" });
+    if (isTutor) s.push({ id: "tutor-profile", label: "Tutor Profile" });
+    return s;
+  }, [isTutor, isClient]);
 
   if (!authorized || loading) {
     return <p className="py-12 text-center text-muted-foreground">Loading...</p>;
@@ -345,12 +358,23 @@ export default function AdminUserDetailPage() {
     );
   }
 
+  const allNotes = lessons
+    .filter((l) => l.lesson_notes && l.lesson_notes.length > 0)
+    .map((l) => ({
+      lessonId: l.id,
+      subject: (l.subjects as { name: string } | null)?.name ?? "—",
+      learner: (l.learners as { full_name: string } | null)?.full_name ?? "—",
+      date: l.starts_at,
+      note: l.lesson_notes![0],
+    }))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
   return (
     <div className="space-y-6">
       {/* Back button */}
       <Button variant="ghost" size="sm" className="gap-1.5" render={<Link href="/admin/users" />}>
         <ArrowLeft className="h-4 w-4" />
-        Back to Users
+        Back to users
       </Button>
 
       {/* Header */}
@@ -364,84 +388,69 @@ export default function AdminUserDetailPage() {
         </Badge>
       </div>
 
-      <TabBar tabs={adminTabs} activeTab={activeTab} onChange={setActiveTab} />
+      <div className="flex gap-8">
+        <SectionNav sections={sections} />
+        <div className="flex-1 min-w-0 space-y-6">
 
-      {/* Overview Tab */}
-      {activeTab === "overview" && (
-        <>
-          {/* Info Cards Row */}
-          <div className="grid gap-4 md:grid-cols-3">
-            {/* Basic Info */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Account Info</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <AccountInfoRow label="Account ID" value={profile.id} mono />
-                <AccountInfoRow label="Member since" value={`${memberSince.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} (${durationLabel})`} />
-                <AccountInfoRow label="Phone" value={profile.phone ? formatPhone(profile.phone) : "—"} />
-                <AccountInfoRow label="Time zone" value={profile.time_zone.replace(/_/g, " ")} />
-                <AccountInfoRow label="Role" value={profile.role} />
-                {learners.length > 0 && (
-                  <div className="flex gap-4">
-                    <span className="w-28 shrink-0 text-muted-foreground">Learners</span>
-                    <span className="font-semibold">
-                      {learners.map((l) => (
-                        <span key={l.id} className="mr-2">
-                          {l.full_name}
-                          {l.is_self && <span className="text-muted-foreground text-xs font-normal"> (self)</span>}
-                          {l.grade_level && <span className="text-muted-foreground text-xs font-normal"> · {l.grade_level}</span>}
-                        </span>
+          {/* Account Info */}
+          <CollapsibleCard id="account" title="Account Info">
+            <CardContent>
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-2 text-sm">
+                  <AccountInfoRow label="Account ID" value={profile.id} mono />
+                  <AccountInfoRow label="Member since" value={`${memberSince.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} (${durationLabel})`} />
+                  <AccountInfoRow label="Phone" value={profile.phone ? formatPhone(profile.phone) : "—"} />
+                  <AccountInfoRow label="Time zone" value={profile.time_zone.replace(/_/g, " ")} />
+                  <AccountInfoRow label="Role" value={profile.role} />
+                  {learners.length > 0 && (
+                    <div className="flex gap-4">
+                      <span className="w-28 shrink-0 text-muted-foreground">Learners</span>
+                      <span className="font-semibold">
+                        {learners.map((l) => (
+                          <span key={l.id} className="mr-2">
+                            {l.full_name}
+                            {l.is_self && <span className="text-muted-foreground text-xs font-normal"> (self)</span>}
+                            {l.grade_level && <span className="text-muted-foreground text-xs font-normal"> · {l.grade_level}</span>}
+                          </span>
+                        ))}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2 text-sm">
+                  <InfoRow label="Total lessons" value={String(financial?.lesson_count ?? 0)} />
+                  <InfoRow label="Total paid" value={`$${((financial?.total_paid_cents ?? 0) / 100).toFixed(2)}`} bold />
+                  <InfoRow label="Total refunded" value={`$${((financial?.total_refunded_cents ?? 0) / 100).toFixed(2)}`} bold />
+                  <Separator />
+                  <InfoRow label="Net revenue" value={`$${((financial?.net_revenue_cents ?? 0) / 100).toFixed(2)}`} bold />
+                </div>
+
+                <div className="text-sm">
+                  <p className="text-muted-foreground mb-2 font-medium">Tutors</p>
+                  {tutors.length === 0 ? (
+                    <p className="text-muted-foreground">No tutors yet.</p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {tutors.map((t) => (
+                        <li key={t.id} className="flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full bg-green-500" />
+                          <Link href={`/admin/users/${t.profile_id}`} className="text-primary underline-offset-2 hover:underline">
+                            {t.full_name}
+                          </Link>
+                        </li>
                       ))}
-                    </span>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </CollapsibleCard>
 
-            {/* Financial */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Financial Summary</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <InfoRow label="Total lessons" value={String(financial?.lesson_count ?? 0)} />
-                <InfoRow label="Total paid" value={`$${((financial?.total_paid_cents ?? 0) / 100).toFixed(2)}`} bold />
-                <InfoRow label="Total refunded" value={`$${((financial?.total_refunded_cents ?? 0) / 100).toFixed(2)}`} bold />
-                <Separator />
-                <InfoRow label="Net revenue" value={`$${((financial?.net_revenue_cents ?? 0) / 100).toFixed(2)}`} bold />
-              </CardContent>
-            </Card>
-
-            {/* Tutors */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Tutors</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm">
-                {tutors.length === 0 ? (
-                  <p className="text-muted-foreground">No tutors yet.</p>
-                ) : (
-                  <ul className="space-y-1">
-                    {tutors.map((t) => (
-                      <li key={t.id} className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-green-500" />
-                        <Link href={`/admin/users/${t.profile_id}`} className="text-primary underline-offset-2 hover:underline">
-                          {t.full_name}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Lessons Table */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-medium">Lessons ({filteredLessons.length})</h2>
-              <div className="flex gap-2">
+          {/* Lessons */}
+          <CollapsibleCard id="lessons" title={`Lessons (${filteredLessons.length})`}>
+            <CardContent className="space-y-3">
+              <div className="flex items-center justify-end gap-2">
                 <Input
                   placeholder="Search lessons..."
                   value={lessonSearch}
@@ -464,26 +473,25 @@ export default function AdminUserDetailPage() {
                   </SelectContent>
                 </Select>
               </div>
-            </div>
-            <DataTable
-              columns={lessonColumns}
-              data={filteredLessons}
-              rowKey={(row) => row.id}
-              onRowClick={(row) => setSelectedLessonId(row.id)}
-              defaultSort={{ key: "date", direction: "desc" }}
-              emptyMessage="No lessons found."
-            />
-          </div>
+              <DataTable
+                columns={lessonColumns}
+                data={filteredLessons}
+                rowKey={(row) => row.id}
+                onRowClick={(row) => setSelectedLessonId(row.id)}
+                defaultSort={{ key: "date", direction: "desc" }}
+                emptyMessage="No lessons found."
+              />
+            </CardContent>
+          </CollapsibleCard>
 
           <LessonDetailModal
             lessonId={selectedLessonId}
             onClose={() => setSelectedLessonId(null)}
           />
 
-          {/* Payments & Refunds */}
-          {payments.length > 0 && (
-            <div className="space-y-3">
-              <h2 className="text-lg font-medium">Payments ({payments.length})</h2>
+          {/* Payments */}
+          <CollapsibleCard id="payments" title={`Payments (${payments.length})`}>
+            <CardContent>
               <DataTable
                 columns={paymentColumns}
                 data={payments}
@@ -494,17 +502,65 @@ export default function AdminUserDetailPage() {
                 defaultSort={{ key: "date", direction: "desc" }}
                 emptyMessage="No payments found."
               />
-            </div>
-          )}
+            </CardContent>
+          </CollapsibleCard>
+
+          {/* Lesson Notes */}
+          <CollapsibleCard id="notes" title={`Lesson Notes (${allNotes.length})`}>
+            <CardContent className="space-y-4">
+              {allNotes.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No lesson notes yet.</p>
+              ) : (
+                allNotes.map((item) => (
+                  <div
+                    key={item.lessonId}
+                    className="rounded-lg border p-4 hover:bg-yellow-50 transition-colors cursor-pointer"
+                    onClick={() => setSelectedLessonId(item.lessonId)}
+                  >
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-sm font-medium">
+                        {item.subject} &middot; {item.learner}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="secondary" className={`text-xs ${item.note.status === "published" ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-600"}`}>
+                          {item.note.status}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">{formatShortDate(item.date)}</span>
+                      </div>
+                    </div>
+                    <div className="space-y-1 text-sm">
+                      {item.note.covered && (
+                        <div>
+                          <span className="text-xs font-medium text-muted-foreground">Covered: </span>
+                          <span className="text-muted-foreground">{item.note.covered}</span>
+                        </div>
+                      )}
+                      {item.note.homework && (
+                        <div>
+                          <span className="text-xs font-medium text-muted-foreground">Homework: </span>
+                          <span className="text-muted-foreground">{item.note.homework}</span>
+                        </div>
+                      )}
+                      {item.note.next_steps && (
+                        <div>
+                          <span className="text-xs font-medium text-muted-foreground">Next steps: </span>
+                          <span className="text-muted-foreground">{item.note.next_steps}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </CollapsibleCard>
 
           {/* Messages */}
-          {conversations.length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Messages</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {conversations.map((convo) => {
+          <CollapsibleCard id="messages" title={`Messages (${conversations.reduce((sum, c) => sum + (c.messages?.length ?? 0), 0)})`}>
+            <CardContent className="space-y-4">
+              {conversations.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No conversations yet.</p>
+              ) : (
+                conversations.map((convo) => {
                   const tutorData = convo.tutors as { profile_id: string; profiles: { full_name: string } } | null;
                   const tutorName = tutorData?.profiles?.full_name ?? "Tutor";
                   const msgs = convo.messages || [];
@@ -549,32 +605,32 @@ export default function AdminUserDetailPage() {
                       )}
                     </div>
                   );
-                })}
-              </CardContent>
-            </Card>
-          )}
-        </>
-      )}
+                })
+              )}
+            </CardContent>
+          </CollapsibleCard>
 
-      {/* Settings Tab */}
-      {activeTab === "settings" && (
-        <div className="space-y-6">
-          <ProfileForm profileId={profile.id} email={profile.email} onSaved={loadData} />
+          {/* Settings sections */}
+          <ProfileForm profileId={profile.id} email={profile.email} onSaved={loadData} sectionId="profile-settings" />
           {isClient && (
-            <CollapsibleCard title="Learners" description="Manage learners for this account.">
+            <CollapsibleCard id="learners" title="Learners" description="Manage learners for this account.">
               <CardContent>
                 <ManageLearners profileId={profile.id} />
               </CardContent>
             </CollapsibleCard>
           )}
-          <ChangePasswordForm profileId={profile.id} email={profile.email} />
-        </div>
-      )}
+          <ChangePasswordForm profileId={profile.id} email={profile.email} sectionId="password" />
 
-      {/* Tutor Profile Tab */}
-      {activeTab === "tutor-profile" && isTutor && (
-        <TutorProfileContent targetProfileId={profile.id} />
-      )}
+          {/* Tutor Profile */}
+          {isTutor && (
+            <CollapsibleCard id="tutor-profile" title="Tutor Profile">
+              <CardContent>
+                <TutorProfileContent targetProfileId={profile.id} />
+              </CardContent>
+            </CollapsibleCard>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

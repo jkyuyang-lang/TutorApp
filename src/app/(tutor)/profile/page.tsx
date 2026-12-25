@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { formatPhone } from "@/lib/phone";
@@ -14,6 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, X, GripVertical } from "lucide-react";
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { SectionNav } from "@/components/section-nav";
 import { CARRIER_OPTIONS } from "@/lib/carriers";
 import {
   DndContext,
@@ -912,6 +913,22 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
     await loadData();
   }
 
+  const sections = useMemo(() => {
+    const s = [{ id: "personal-info", label: "Personal Info" }];
+    if (userRole !== "superadmin") {
+      s.push(
+        { id: "public-profile", label: "Public Profile" },
+        { id: "pricing", label: "Pricing" },
+        { id: "subjects", label: "Subjects" },
+        { id: "calendar", label: "Calendar" },
+        { id: "availability", label: "Availability" },
+        { id: "time-off", label: "Time Off" },
+      );
+    }
+    s.push({ id: "direct-deposit", label: "Direct Deposit" });
+    return s;
+  }, [userRole]);
+
   if (loading) {
     return <p className="py-12 text-center text-muted-foreground">Loading...</p>;
   }
@@ -1028,8 +1045,11 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
         </div>
       )}
 
+      <div className="flex gap-8">
+        <SectionNav sections={sections} />
+        <div className="flex-1 min-w-0 space-y-6">
       <form onSubmit={handleSave} className="space-y-6">
-        <CollapsibleCard title="Personal Info" defaultOpen>
+        <CollapsibleCard id="personal-info" title="Personal Info" defaultOpen>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -1094,6 +1114,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
 
         {userRole !== "superadmin" && (<>
         <CollapsibleCard
+          id="public-profile"
           title="Public Profile"
           description="This is shown to visitors and prospective clients."
         >
@@ -1239,6 +1260,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
 
         {/* Session Location, Duration & Pricing */}
         <CollapsibleCard
+          id="pricing"
           title="Session Location, Duration, and Pricing"
           description="Set your in-person locations, session lengths, and hourly rate."
         >
@@ -1329,7 +1351,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
                           />
                         </div>
                         <Button type="button" size="sm" onClick={addLocation}>
-                          Add Location
+                          Add location
                         </Button>
                       </div>
                     )}
@@ -1401,6 +1423,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
 
         {/* Subjects — grouped by category */}
         <CollapsibleCard
+          id="subjects"
           title="Subjects"
           description="Manage the subjects you teach and their course types."
         >
@@ -1534,7 +1557,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
         </CollapsibleCard>
 
         {/* Calendar & Availability */}
-        <CollapsibleCard title="Calendar Integration">
+        <CollapsibleCard id="calendar" title="Calendar Integration">
           <CardContent className="space-y-3">
             {calendarProvider === "none" ? (
               <>
@@ -1592,6 +1615,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
         </CollapsibleCard>
 
         <CollapsibleCard
+          id="availability"
           title="Weekly Availability"
           description={tutorTimeZone ? `Times shown in ${tutorTimeZone.replace(/_/g, " ")}` : undefined}
         >
@@ -1654,7 +1678,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
           </CardContent>
         </CollapsibleCard>
 
-        <CollapsibleCard title="Time Off">
+        <CollapsibleCard id="time-off" title="Time Off">
           <CardContent className="space-y-4">
             {/* Existing time off entries */}
             {timeOffs.length > 0 && (
@@ -1709,7 +1733,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
                     />
                   </div>
                   <Button type="button" size="sm" onClick={addTimeOff} disabled={availSaving}>
-                    {availSaving ? "Saving..." : "Add Time Off"}
+                    {availSaving ? "Saving..." : "Add time off"}
                   </Button>
                   <Button
                     type="button"
@@ -1730,6 +1754,8 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
 
       {/* Direct Deposit — outside the form, has its own API calls */}
       <DirectDepositCard targetProfileId={targetProfileId} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -1805,7 +1831,7 @@ function DirectDepositCard({ targetProfileId }: { targetProfileId?: string }) {
   }
 
   return (
-    <CollapsibleCard title="Direct Deposit">
+    <CollapsibleCard id="direct-deposit" title="Direct Deposit">
       <CardContent className="space-y-4">
         {error && (
           <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
@@ -1825,7 +1851,7 @@ function DirectDepositCard({ targetProfileId }: { targetProfileId?: string }) {
               disabled={actionLoading}
               size="sm"
             >
-              {actionLoading ? "Setting up..." : "Set Up Direct Deposit"}
+              {actionLoading ? "Setting up..." : "Set up direct deposit"}
             </Button>
           </div>
         ) : !status.onboarding_complete ? (

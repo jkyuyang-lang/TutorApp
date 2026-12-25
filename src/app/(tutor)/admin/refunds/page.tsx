@@ -310,7 +310,7 @@ export default function AdminRefundsPage() {
           <Card className="w-[80vw] max-w-[920px]" onClick={(e) => e.stopPropagation()}>
             <form onSubmit={handleRefund}>
               <CardHeader>
-                <CardTitle>Issue Refund</CardTitle>
+                <CardTitle>Issue refund</CardTitle>
                 <CardDescription>
                   Refund for {refundTarget.payer?.full_name ?? "Unknown"} — ${(refundTarget.amount_cents / 100).toFixed(2)} payment
                 </CardDescription>
@@ -348,7 +348,7 @@ export default function AdminRefundsPage() {
               <CardFooter className="justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => setRefundTarget(null)}>Cancel</Button>
                 <Button type="submit" disabled={issuing}>
-                  {issuing ? "Processing..." : "Issue Refund"}
+                  {issuing ? "Processing..." : "Issue refund"}
                 </Button>
               </CardFooter>
             </form>

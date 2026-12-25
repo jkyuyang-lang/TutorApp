@@ -3,7 +3,7 @@ import nodemailer from "nodemailer";
 // Use Resend when RESEND_API_KEY is set, otherwise fall back to SMTP (Gmail)
 const useResend = !!process.env.RESEND_API_KEY;
 
-const DEFAULT_FROM = process.env.EMAIL_FROM ?? "TutorApp <notifications@tutorapp.com>";
+const DEFAULT_FROM = process.env.EMAIL_FROM ?? "TutoringHive <notifications@tutorapp.com>";
 const EMAIL_DOMAIN = process.env.EMAIL_DOMAIN ?? "tutorapp.com";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
@@ -13,7 +13,7 @@ if (!useResend && process.env.SMTP_USER && process.env.SMTP_PASS) {
   smtpTransport = nodemailer.createTransport({
     host: process.env.SMTP_HOST ?? "smtp.gmail.com",
     port: Number(process.env.SMTP_PORT ?? "587"),
-    secure: false,
+    secure: Number(process.env.SMTP_PORT ?? "587") === 465,
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
@@ -99,7 +99,7 @@ function baseLayout(content: string) {
       ${content}
       <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
       <p style="color: #888; font-size: 12px;">
-        You're receiving this because you have an account on <a href="${SITE_URL}" style="color: #888;">TutorApp</a>.
+        You're receiving this because you have an account on <a href="${SITE_URL}" style="color: #888;">TutoringHive</a>.
       </p>
     </div>
   `;

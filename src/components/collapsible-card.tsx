@@ -5,6 +5,7 @@ import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/ca
 import { ChevronDown } from "lucide-react";
 
 interface CollapsibleCardProps {
+  id?: string;
   title: string;
   description?: string;
   defaultOpen?: boolean;
@@ -13,9 +14,10 @@ interface CollapsibleCardProps {
 }
 
 export function CollapsibleCard({
+  id,
   title,
   description,
-  defaultOpen = false,
+  defaultOpen = true,
   headerRight,
   children,
 }: CollapsibleCardProps) {
@@ -40,7 +42,7 @@ export function CollapsibleCard({
   }, [open]);
 
   return (
-    <Card>
+    <Card id={id} className={id ? "scroll-mt-20" : undefined}>
       <CardHeader
         className="cursor-pointer select-none"
         onClick={() => setOpen((v) => !v)}

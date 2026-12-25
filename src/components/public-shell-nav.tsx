@@ -8,15 +8,25 @@ import { Button } from "@/components/ui/button";
 const navLinks = [
   { href: "/#hero-search", label: "Find a Tutor" },
   { href: "/#faq", label: "How Lessons Work" },
-  { href: "/#faq", label: "FAQs" },
   { href: "/apply", label: "Become a Tutor" },
   { href: "/#about", label: "About Us" },
 ];
 
-export function PublicShellNav() {
+export function PublicShellNav({ transparent }: { transparent?: boolean }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    if (!transparent) return;
+    function handleScroll() {
+      setScrolled(window.scrollY > 10);
+    }
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [transparent]);
 
   useEffect(() => {
     if (open) {
@@ -32,16 +42,18 @@ export function PublicShellNav() {
     return () => { document.body.style.overflow = ""; };
   }, [open]);
 
+  const isTransparentTop = transparent && !scrolled;
+
   const handleTransitionEnd = useCallback(() => {
     if (!open) setMounted(false);
   }, [open]);
 
   return (
     <>
-      <header className={`sticky top-0 z-[60] border-b transition-colors duration-300 ${open ? "bg-navy-900 border-white/10" : "bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"}`}>
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className={`text-lg font-bold tracking-tight transition-opacity duration-300 ${open ? "opacity-0" : ""}`}>
-            TutorApp
+      <header className={`${transparent ? "" : "sticky top-0"} z-[60] transition-all duration-300 ${open ? "bg-navy-900 border-b border-white/10" : isTransparentTop ? "bg-transparent border-b border-transparent" : "border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"}`}>
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
+          <Link href="/" className={`flex items-center transition-opacity duration-300 ${open ? "opacity-0" : ""}`}>
+            <img src={open ? "/logo-white.svg" : "/logo-color.svg"} alt="TutoringHive" className="h-6" />
           </Link>
           <nav className="hidden items-center gap-6 md:flex">
             {navLinks.map((link) => (

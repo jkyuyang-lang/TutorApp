@@ -7,6 +7,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
@@ -24,7 +26,6 @@ import {
 } from "@/components/ui/select";
 import { Trash2 } from "lucide-react";
 import { LoadingPlaceholder } from "@/components/loading-placeholder";
-import { TabBar } from "@/components/tab-bar";
 import { DataTable, type Column } from "@/components/data-table";
 import { formatShortDate, formatTimeRange, formatCurrency } from "@/lib/format";
 
@@ -42,6 +43,7 @@ interface Lesson {
   learners: { full_name: string } | null;
   tutors: { profile_id: string; meeting_link: string | null; profiles: { full_name: string } } | null;
   payments: { amount_cents: number; status: string }[] | null;
+  lesson_notes: { id: string; covered: string | null; homework: string | null; next_steps: string | null; status: string }[] | null;
 }
 
 interface TutorOption {
@@ -60,6 +62,13 @@ export default function TutorLessonsPage() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [detailLesson, setDetailLesson] = useState<Lesson | null>(null);
+
+  // Notes state for detail modal
+  const [noteText, setNoteText] = useState("");
+  const [noteHomework, setNoteHomework] = useState("");
+  const [noteNextSteps, setNoteNextSteps] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteMessage, setNoteMessage] = useState<string | null>(null);
 
   // Superadmin state
   const [isSuperadmin, setIsSuperadmin] = useState(false);
@@ -115,7 +124,7 @@ export default function TutorLessonsPage() {
 
     let query = supabase
       .from("lessons")
-      .select("id, starts_at, ends_at, status, format, booked_by, meeting_link, focus_notes, cancel_reason, subjects(name), learners(full_name), tutors(profile_id, meeting_link, profiles(full_name)), payments(amount_cents, status)");
+      .select("id, starts_at, ends_at, status, format, booked_by, meeting_link, focus_notes, cancel_reason, subjects(name), learners(full_name), tutors(profile_id, meeting_link, profiles(full_name)), payments(amount_cents, status), lesson_notes(id, covered, homework, next_steps, status)");
 
     if (superadmin) {
       if (tutorFilter !== "all") {
@@ -308,6 +317,69 @@ export default function TutorLessonsPage() {
     return cols;
   }, [isSuperadmin, selected, lessons.length]);
 
+  function openDetail(lesson: Lesson) {
+    setDetailLesson(lesson);
+    const note = lesson.lesson_notes?.[0];
+    setNoteText(note?.covered ?? "");
+    setNoteHomework(note?.homework ?? "");
+    setNoteNextSteps(note?.next_steps ?? "");
+    setNoteMessage(null);
+  }
+
+  async function handleNoteSave(publish: boolean) {
+    if (!detailLesson) return;
+    setNoteSaving(true);
+    setNoteMessage(null);
+
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setNoteSaving(false); return; }
+
+    const { data: prof } = await supabase
+      .from("profiles").select("id").eq("user_id", user.id).single();
+    if (!prof) { setNoteSaving(false); return; }
+
+    const { data: tutor } = await supabase
+      .from("tutors").select("id").eq("profile_id", prof.id).single();
+    if (!tutor) { setNoteSaving(false); return; }
+
+    const noteData = {
+      covered: noteText || null,
+      homework: noteHomework || null,
+      next_steps: noteNextSteps || null,
+      status: publish ? "published" : "draft",
+      published_at: publish ? new Date().toISOString() : null,
+    };
+
+    const existingNoteId = detailLesson.lesson_notes?.[0]?.id;
+
+    if (existingNoteId) {
+      const { error } = await supabase
+        .from("lesson_notes").update(noteData).eq("id", existingNoteId);
+      if (error) { setNoteMessage(`Error: ${error.message}`); }
+      else { setNoteMessage(publish ? "Notes published!" : "Draft saved."); }
+    } else {
+      const { error } = await supabase.from("lesson_notes").insert({
+        lesson_id: detailLesson.id,
+        tutor_id: tutor.id,
+        ...noteData,
+      });
+      if (error) { setNoteMessage(`Error: ${error.message}`); }
+      else { setNoteMessage(publish ? "Notes published!" : "Draft saved."); }
+    }
+
+    if (publish) {
+      await supabase
+        .from("lessons")
+        .update({ status: "completed" })
+        .eq("id", detailLesson.id)
+        .in("status", ["confirmed"]);
+    }
+
+    setNoteSaving(false);
+    loadLessons();
+  }
+
   async function handleDeleteSelected() {
     if (selected.size === 0) return;
     setDeleting(true);
@@ -360,12 +432,33 @@ export default function TutorLessonsPage() {
         )}
       </div>
 
-      <TabBar
-        tabs={tabs}
-        activeTab={filter}
-        onChange={(key) => setFilter(key as Filter)}
-      />
+      <div className="flex gap-8">
+        {/* Left sidebar filter nav */}
+        <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setFilter(t.key as Filter)}
+              className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
+                filter === t.key
+                  ? "bg-primary/10 text-foreground font-medium"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              }`}
+            >
+              <span>{t.label}</span>
+              <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${
+                filter === t.key
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground"
+              }`}>
+                {t.count}
+              </span>
+            </button>
+          ))}
+        </nav>
 
+        <div className="flex-1 min-w-0 space-y-6">
       {loading ? (
         <LoadingPlaceholder />
       ) : (
@@ -373,12 +466,14 @@ export default function TutorLessonsPage() {
           columns={lessonColumns}
           data={lessons}
           rowKey={(l) => l.id}
-          onRowClick={(l) => setDetailLesson(l)}
+          onRowClick={(l) => openDetail(l)}
           rowClassName={(l) => selected.has(l.id) ? "bg-yellow-50" : ""}
           defaultSort={{ key: "date", direction: filter === "upcoming" ? "asc" : "desc" }}
           emptyMessage={`No ${filter === "all" ? "" : filter === "past" ? "past " : "upcoming "}lessons found.`}
         />
       )}
+        </div>
+      </div>
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={showDeleteDialog} onOpenChange={(open) => { if (!open) setShowDeleteDialog(false); }}>
@@ -407,7 +502,7 @@ export default function TutorLessonsPage() {
 
       {/* Lesson Detail Modal */}
       <Dialog open={!!detailLesson} onOpenChange={(open) => { if (!open) setDetailLesson(null); }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           {detailLesson && (() => {
             const start = new Date(detailLesson.starts_at);
             const end = new Date(detailLesson.ends_at);
@@ -486,6 +581,62 @@ export default function TutorLessonsPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Lesson Notes */}
+                <div className="border-t pt-4 space-y-3">
+                  <p className="text-sm font-medium">Lesson Notes</p>
+                  {noteMessage && (
+                    <div className={`rounded-md p-2 text-xs ${noteMessage.startsWith("Error") ? "bg-destructive/10 text-destructive" : "bg-green-500/10 text-green-700"}`}>
+                      {noteMessage}
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    <Label className="text-xs">What we covered</Label>
+                    <Textarea
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      rows={2}
+                      placeholder="Topics and concepts covered..."
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs">Homework / Practice</Label>
+                    <Textarea
+                      value={noteHomework}
+                      onChange={(e) => setNoteHomework(e.target.value)}
+                      rows={2}
+                      placeholder="Assignments or practice recommendations..."
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs">Next steps</Label>
+                    <Textarea
+                      value={noteNextSteps}
+                      onChange={(e) => setNoteNextSteps(e.target.value)}
+                      rows={2}
+                      placeholder="Plan for the next session..."
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleNoteSave(false)}
+                      disabled={noteSaving}
+                    >
+                      Save draft
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => handleNoteSave(true)}
+                      disabled={noteSaving}
+                      className="flex-1"
+                    >
+                      {noteSaving ? "Saving..." : detailLesson.lesson_notes?.[0]?.status === "published" ? "Update & publish" : "Publish to family"}
+                    </Button>
+                  </div>
+                </div>
+
                 <DialogFooter>
                   <DialogClose render={<Button variant="outline" size="sm" />}>
                     Close

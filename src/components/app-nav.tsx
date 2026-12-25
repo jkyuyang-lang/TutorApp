@@ -41,13 +41,15 @@ const tutorLinks = [
 ];
 
 const superadminLinks = [
-  ...tutorLinks,
-  { href: "/policies", label: "Policies" },
+  { href: "/dashboard", label: "Dashboard" },
+  { href: "/tutor-lessons", label: "Lessons" },
+  { href: "/messages", label: "Messages" },
+  { href: "/inbox", label: "Inbox" },
   { href: "/admin/users", label: "Users" },
-  { href: "/admin/settings", label: "Admin" },
+  { href: "/admin/settings", label: "Admin Settings" },
 ];
 
-export function AppNav({ user, profile, transparent }: { user: User; profile: Profile | null; transparent?: boolean }) {
+export function AppNav({ user, profile, transparent, transparentLight }: { user: User; profile: Profile | null; transparent?: boolean; transparentLight?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
@@ -108,6 +110,7 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
     .toUpperCase()
     .slice(0, 2) || "?";
   const isTransparentTop = transparent && !scrolled;
+  const isTransparentDark = isTransparentTop && transparentLight;
 
   const loadUnread = useCallback(async () => {
     if (!profile) return;
@@ -259,10 +262,10 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
             : "border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
       }`}
     >
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-6">
-          <Link href={profile?.role === "tutor" || profile?.role === "superadmin" ? "/dashboard" : "/"} className={`font-semibold transition-colors ${isTransparentTop ? "text-white" : ""}`}>
-            TutorApp
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
+        <div className="flex items-center gap-12">
+          <Link href={profile?.role === "tutor" || profile?.role === "superadmin" ? "/dashboard" : "/"} className="flex items-center">
+            <img src={(isTransparentTop && !isTransparentDark) || mobileOpen ? "/logo-white.svg" : "/logo-color.svg"} alt="TutoringHive" className="h-6" />
           </Link>
           <nav className="hidden gap-4 md:flex">
             {links.map((link) => (
@@ -270,7 +273,7 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
                 key={link.href}
                 href={link.href}
                 className={`relative text-sm transition-colors ${
-                  isTransparentTop
+                  isTransparentTop && !isTransparentDark
                     ? pathname.startsWith(link.href)
                       ? "text-white font-medium"
                       : "text-white/70 hover:text-white"
@@ -291,15 +294,15 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
         </div>
 
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" className={`relative ${isTransparentTop ? "text-white hover:bg-white/10 hover:text-white" : ""}`} render={<Link href="/notifications" />}>
+          <Button variant="ghost" size="sm" className={`relative ${isTransparentTop && !isTransparentDark ? "text-white hover:bg-white/10 hover:text-white" : ""}`} render={<Link href="/notifications" />}>
             <BellIcon />
           </Button>
           <DropdownMenu>
-            <DropdownMenuTrigger openOnHover delay={0} render={<button type="button" className={`group flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${isTransparentTop ? "text-white" : ""}`} />}>
+            <DropdownMenuTrigger openOnHover delay={0} render={<button type="button" className={`group flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${isTransparentTop && !isTransparentDark ? "text-white" : ""}`} />}>
               <Avatar className="h-7 w-7">
-                <AvatarFallback className={`text-xs transition-colors ${isTransparentTop ? "bg-white/20 text-white group-hover:bg-white/30" : "bg-primary text-primary-foreground group-hover:bg-primary/80"}`}>{initials}</AvatarFallback>
+                <AvatarFallback className={`text-xs transition-colors ${isTransparentTop && !isTransparentDark ? "bg-white/20 text-white group-hover:bg-white/30" : "bg-primary text-primary-foreground group-hover:bg-primary/80"}`}>{initials}</AvatarFallback>
               </Avatar>
-              <span className={`hidden text-sm md:inline transition-colors ${isTransparentTop ? "text-white/80 group-hover:text-white" : "text-muted-foreground group-hover:text-foreground"}`}>{profile?.full_name ? `${profile.full_name.split(" ")[0]} ${profile.full_name.split(" ").slice(1).map((n) => n[0]).join("").toUpperCase()}.` : ""}</span>
+              <span className={`hidden text-sm md:inline transition-colors ${isTransparentTop && !isTransparentDark ? "text-white/80 group-hover:text-white" : "text-muted-foreground group-hover:text-foreground"}`}>{profile?.full_name ? `${profile.full_name.split(" ")[0]} ${profile.full_name.split(" ").slice(1).map((n) => n[0]).join("").toUpperCase()}.` : ""}</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <div className="px-1.5 py-1">
@@ -324,7 +327,7 @@ export function AppNav({ user, profile, transparent }: { user: User; profile: Pr
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className={`md:hidden relative w-5 h-5 transition-colors ${isTransparentTop || mobileOpen ? "text-white hover:text-white/80" : "text-foreground hover:text-foreground/80"}`}
+            className={`md:hidden relative w-5 h-5 transition-colors ${(isTransparentTop && !isTransparentDark) || mobileOpen ? "text-white hover:text-white/80" : "text-foreground hover:text-foreground/80"}`}
             aria-label="Toggle menu"
           >
             <span className={`absolute left-0 top-[4px] block h-0.5 w-5 bg-current transition-all duration-300 origin-center ${mobileOpen ? "translate-y-[5px] rotate-45" : ""}`} />

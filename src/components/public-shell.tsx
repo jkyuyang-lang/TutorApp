@@ -6,8 +6,10 @@ import { PublicShellNav } from "@/components/public-shell-nav";
 
 export async function PublicShell({
   children,
+  transparent,
 }: {
   children: React.ReactNode;
+  transparent?: boolean;
 }) {
   const supabase = createServiceClient();
 
@@ -43,7 +45,15 @@ export async function PublicShell({
 
   return (
     <div className="flex min-h-screen flex-col">
-      {user && authProfile ? (
+      {transparent ? (
+        <div className="fixed top-0 left-0 right-0 z-[60]">
+          {user && authProfile ? (
+            <AppNav user={user} profile={authProfile} transparent transparentLight />
+          ) : (
+            <PublicShellNav transparent />
+          )}
+        </div>
+      ) : user && authProfile ? (
         <AppNav user={user} profile={authProfile} />
       ) : (
         <PublicShellNav />

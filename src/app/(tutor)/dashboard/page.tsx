@@ -24,7 +24,6 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { TabBar } from "@/components/tab-bar";
 import { calculateRefund, type CancellationPolicy } from "@/lib/refund-policy";
 import { MessageCircle, Paperclip, Trash2, X, Calendar, List } from "lucide-react";
 import Link from "next/link";
@@ -1193,21 +1192,40 @@ export default function TutorDashboardPage() {
             {listLoading ? (
               <p className="py-4 text-center text-sm text-muted-foreground">Loading...</p>
             ) : (activeView === "today" || activeView === "upcoming") ? (
-              <div className="space-y-3">
-                {/* Status filter — only in list mode */}
+              <div className="flex gap-8">
+                {/* Left sidebar status filter — only in list mode */}
                 {lessonDisplayMode === "list" && (
-                  <TabBar
-                    tabs={[
+                  <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
+                    {[
                       { key: "all", label: "All", count: lessons.length },
                       { key: "confirmed", label: "Confirmed", count: lessons.filter((l) => l.status === "confirmed").length },
                       { key: "completed", label: "Completed", count: lessons.filter((l) => l.status === "completed").length },
                       { key: "canceled", label: "Canceled", count: lessons.filter((l) => l.status === "canceled" || l.status === "late_cancel").length },
-                    ]}
-                    activeTab={statusFilter}
-                    onChange={setStatusFilter}
-                  />
+                    ].map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => setStatusFilter(t.key)}
+                        className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
+                          statusFilter === t.key
+                            ? "bg-primary/10 text-foreground font-medium"
+                            : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                        }`}
+                      >
+                        <span>{t.label}</span>
+                        <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${
+                          statusFilter === t.key
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted text-muted-foreground"
+                        }`}>
+                          {t.count}
+                        </span>
+                      </button>
+                    ))}
+                  </nav>
                 )}
 
+                <div className="flex-1 min-w-0">
                 {lessonDisplayMode === "calendar" ? (
                   <LessonCalendar lessons={lessons} onSelect={(lesson) => openEdit(lesson as unknown as Record<string, unknown>, activeView)} />
                 ) : (
@@ -1221,6 +1239,7 @@ export default function TutorDashboardPage() {
                     defaultSort={{ key: "date", direction: "asc" }}
                   />
                 )}
+                </div>
               </div>
             ) : activeView === "inquiries" ? (
               <DataTable<Inquiry>
@@ -1239,27 +1258,47 @@ export default function TutorDashboardPage() {
                 emptyMessage="No notes due."
               />
             ) : activeView === "earnings" ? (
-              <div className="space-y-3">
-                {/* Earnings date filter */}
-                <div className="flex flex-wrap items-end gap-3">
-                  <TabBar
-                    tabs={[
-                      { key: "month", label: "This Month", count: earningsFilter === "month" ? payments.length : undefined },
-                      { key: "year", label: "This Year", count: earningsFilter === "year" ? payments.length : undefined },
-                      { key: "custom", label: "Custom Range", count: earningsFilter === "custom" ? payments.length : undefined },
-                    ]}
-                    activeTab={earningsFilter}
-                    onChange={(key) => {
-                      if (key !== "custom") {
-                        loadEarnings(key);
-                      } else {
-                        setEarningsFilter("custom");
-                      }
-                    }}
-                  />
+              <div className="flex gap-8">
+                {/* Left sidebar earnings filter */}
+                <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
+                  {[
+                    { key: "month", label: "This Month", count: earningsFilter === "month" ? payments.length : undefined },
+                    { key: "year", label: "This Year", count: earningsFilter === "year" ? payments.length : undefined },
+                    { key: "custom", label: "Custom Range", count: earningsFilter === "custom" ? payments.length : undefined },
+                  ].map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => {
+                        if (t.key !== "custom") {
+                          loadEarnings(t.key);
+                        } else {
+                          setEarningsFilter("custom");
+                        }
+                      }}
+                      className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
+                        earningsFilter === t.key
+                          ? "bg-primary/10 text-foreground font-medium"
+                          : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      {t.count !== undefined && (
+                        <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${
+                          earningsFilter === t.key
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-muted text-muted-foreground"
+                        }`}>
+                          {t.count}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </nav>
 
+                <div className="flex-1 min-w-0 space-y-3">
                   {earningsFilter === "custom" && (
-                    <div className="flex items-end gap-2">
+                    <div className="flex flex-wrap items-end gap-2">
                       <div className="space-y-1">
                         <Label className="text-xs">From</Label>
                         <Input
@@ -1289,21 +1328,21 @@ export default function TutorDashboardPage() {
                       </Button>
                     </div>
                   )}
-                </div>
 
-                {/* Earnings total */}
-                <div className="rounded-md bg-muted/50 px-3 py-2 text-sm">
-                  Total: <span className="font-bold">${(payments.reduce((sum, p) => sum + p.amount_cents, 0) / 100).toFixed(2)}</span>
-                  <span className="text-muted-foreground"> ({payments.length} payment{payments.length !== 1 ? "s" : ""})</span>
-                </div>
+                  {/* Earnings total */}
+                  <div className="rounded-md bg-muted/50 px-3 py-2 text-sm">
+                    Total: <span className="font-bold">${(payments.reduce((sum, p) => sum + p.amount_cents, 0) / 100).toFixed(2)}</span>
+                    <span className="text-muted-foreground"> ({payments.length} payment{payments.length !== 1 ? "s" : ""})</span>
+                  </div>
 
-                <DataTable<Payment>
-                  columns={earningsColumns}
-                  data={payments}
-                  rowKey={(row) => row.id}
-                  onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, "earnings")}
-                  emptyMessage="No earnings found for this period."
-                />
+                  <DataTable<Payment>
+                    columns={earningsColumns}
+                    data={payments}
+                    rowKey={(row) => row.id}
+                    onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, "earnings")}
+                    emptyMessage="No earnings found for this period."
+                  />
+                </div>
               </div>
             ) : null}
         </div>

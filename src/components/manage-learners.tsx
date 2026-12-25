@@ -228,7 +228,7 @@ export function ManageLearners({ profileId }: ManageLearnersProps) {
               disabled={!newLearnerName.trim() || addingLearner}
             >
               <Plus className="size-4 mr-1" />
-              {addingLearner ? "Adding..." : "Add Learner"}
+              {addingLearner ? "Adding..." : "Add learner"}
             </Button>
             <Button variant="outline" size="sm" onClick={() => {
               setShowAddLearner(false);

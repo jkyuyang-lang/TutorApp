@@ -1,23 +1,17 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { CardContent, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Trash2, Pencil, Check, X, Plus, GripVertical } from "lucide-react";
 import Link from "next/link";
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { SectionNav } from "@/components/section-nav";
 import {
   DndContext,
   closestCenter,
@@ -189,6 +183,17 @@ export default function AdminSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  // Policies state
+  const [policySettings, setPolicySettings] = useState<{
+    buffer_minutes: number;
+    min_notice_hours: number;
+    booking_window_days: number;
+    max_lessons_per_day: number | null;
+    cancellation_policy: { full_refund_hours: number; partial_refund_pct: number; no_show_charge_pct: number };
+  } | null>(null);
+  const [policySaving, setPolicySaving] = useState(false);
+  const [policyMessage, setPolicyMessage] = useState<string | null>(null);
+
   // Meeting platforms state
   const [meetingPlatforms, setMeetingPlatforms] = useState<string[]>([]);
   const [googleMeetEmail, setGoogleMeetEmail] = useState<string | null>(null);
@@ -251,15 +256,22 @@ export default function AdminSettingsPage() {
   useEffect(() => {
     if (!authorized) return;
     async function load() {
-      const res = await fetch("/api/admin/settings");
-      const data = await res.json();
-      if (res.ok && data.settings) {
+      const [settingsRes, policiesRes] = await Promise.all([
+        fetch("/api/admin/settings"),
+        fetch("/api/admin/policies"),
+      ]);
+      const data = await settingsRes.json();
+      if (settingsRes.ok && data.settings) {
         setRefundHours(data.settings.refund_period_hours ?? 3);
         setMeetingPlatforms((data.settings.meeting_platforms as string[]) ?? []);
         setZoomLink((data.settings.zoom_meeting_link as string) ?? "");
         setZoomConfigured(!!data.zoom_api_configured);
         const gmCreds = data.settings.google_meet_credentials as { email?: string } | null;
         setGoogleMeetEmail(gmCreds?.email ?? null);
+      }
+      const policyData = await policiesRes.json();
+      if (policiesRes.ok && policyData.policies) {
+        setPolicySettings(policyData.policies);
       }
       setLoading(false);
     }
@@ -324,6 +336,26 @@ export default function AdminSettingsPage() {
       setMessage(`Error: ${data.error}`);
     }
     setSaving(false);
+  }
+
+  async function handlePolicySave() {
+    if (!policySettings) return;
+    setPolicySaving(true);
+    setPolicyMessage(null);
+
+    const res = await fetch("/api/admin/policies", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(policySettings),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      setPolicyMessage(`Error: ${data.error || "Failed to save policies."}`);
+    } else {
+      setPolicyMessage("Policies saved and applied to all tutors.");
+    }
+    setPolicySaving(false);
   }
 
   async function handleAddSubject(e: React.FormEvent) {
@@ -549,6 +581,22 @@ export default function AdminSettingsPage() {
       .sort((a, b) => a.sort_order - b.sort_order);
   }
 
+  const sections = useMemo(() => {
+    const s: { id: string; label: string }[] = [];
+    if (policySettings) {
+      s.push(
+        { id: "booking-rules", label: "Booking Rules" },
+        { id: "cancellation-policy", label: "Cancellation" },
+      );
+    }
+    s.push(
+      { id: "refund-policy", label: "Refund Policy" },
+      { id: "meeting-platforms", label: "Meeting Platforms" },
+      { id: "subject-catalog", label: "Subject Catalog" },
+    );
+    return s;
+  }, [policySettings]);
+
   if (!authorized || loading) {
     return <p className="py-12 text-center text-muted-foreground">Loading...</p>;
   }
@@ -559,18 +607,168 @@ export default function AdminSettingsPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Admin Settings</h1>
 
-      {/* Quick Links */}
-      <div className="flex gap-3">
-        <Button variant="outline" render={<Link href="/admin/users" />}>
-          User Management
-        </Button>
-        <Button variant="outline" render={<Link href="/admin/refunds" />}>
-          Issue Refunds
-        </Button>
-      </div>
+      <div className="flex gap-8">
+        <SectionNav sections={sections} />
+        <div className="flex-1 min-w-0 space-y-6">
+
+      {/* Booking Rules */}
+      {policySettings && (
+        <>
+          {policyMessage && (
+            <div
+              className={`rounded-md p-3 text-sm ${
+                policyMessage.startsWith("Error")
+                  ? "bg-destructive/10 text-destructive"
+                  : "bg-green-500/10 text-green-700"
+              }`}
+            >
+              {policyMessage}
+            </div>
+          )}
+
+          <CollapsibleCard id="booking-rules" title="Booking Rules" description="Control how clients book lessons. These settings apply to all tutors." defaultOpen>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label required>Buffer between lessons (minutes)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="60"
+                    required
+                    value={policySettings.buffer_minutes}
+                    onChange={(e) =>
+                      setPolicySettings({ ...policySettings, buffer_minutes: parseInt(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label required>Minimum notice (hours)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    required
+                    value={policySettings.min_notice_hours}
+                    onChange={(e) =>
+                      setPolicySettings({ ...policySettings, min_notice_hours: parseInt(e.target.value) || 0 })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label required>Booking window (days ahead)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    required
+                    value={policySettings.booking_window_days}
+                    onChange={(e) =>
+                      setPolicySettings({ ...policySettings, booking_window_days: parseInt(e.target.value) || 60 })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Max lessons per day (blank = no limit)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={policySettings.max_lessons_per_day ?? ""}
+                    onChange={(e) =>
+                      setPolicySettings({
+                        ...policySettings,
+                        max_lessons_per_day: e.target.value ? parseInt(e.target.value) : null,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </CollapsibleCard>
+
+          <CollapsibleCard
+            id="cancellation-policy"
+            title="Cancellation Policy"
+            description="Displayed to clients at checkout. Applied automatically."
+            defaultOpen
+          >
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label required>Full refund if canceled before (hours)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    required
+                    value={policySettings.cancellation_policy.full_refund_hours}
+                    onChange={(e) =>
+                      setPolicySettings({
+                        ...policySettings,
+                        cancellation_policy: {
+                          ...policySettings.cancellation_policy,
+                          full_refund_hours: parseInt(e.target.value) || 0,
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label required>Partial refund % (under cutoff)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    required
+                    value={policySettings.cancellation_policy.partial_refund_pct}
+                    onChange={(e) =>
+                      setPolicySettings({
+                        ...policySettings,
+                        cancellation_policy: {
+                          ...policySettings.cancellation_policy,
+                          partial_refund_pct: parseInt(e.target.value) || 0,
+                        },
+                      })
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label required>No-show charge %</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    required
+                    value={policySettings.cancellation_policy.no_show_charge_pct}
+                    onChange={(e) =>
+                      setPolicySettings({
+                        ...policySettings,
+                        cancellation_policy: {
+                          ...policySettings.cancellation_policy,
+                          no_show_charge_pct: parseInt(e.target.value) || 0,
+                        },
+                      })
+                    }
+                  />
+                </div>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Preview: Cancel {policySettings.cancellation_policy.full_refund_hours}h+ before = 100% refund.
+                Under {policySettings.cancellation_policy.full_refund_hours}h = {policySettings.cancellation_policy.partial_refund_pct}% refund.
+                No-show = {policySettings.cancellation_policy.no_show_charge_pct}% charged.
+              </p>
+            </CardContent>
+            <CardFooter className="justify-end gap-2">
+              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={handlePolicySave} disabled={policySaving}>
+                {policySaving ? "Saving..." : "Save policies"}
+              </Button>
+            </CardFooter>
+          </CollapsibleCard>
+        </>
+      )}
 
       {/* Refund Period */}
-      <CollapsibleCard title="Refund Policy" description="Set the minimum hours before a lesson that a student can cancel and receive a full refund.">
+      <CollapsibleCard id="refund-policy" title="Refund Policy" description="Set the minimum hours before a lesson that a student can cancel and receive a full refund.">
         <CardContent>
           <form onSubmit={handleSave} className="space-y-4">
             {message && (
@@ -607,10 +805,10 @@ export default function AdminSettingsPage() {
               </p>
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => window.location.reload()}>
-                Cancel
+              <Button type="button" variant="outline" size="sm" render={<Link href="/admin/refunds" />}>
+                Issue refunds
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" size="sm" disabled={saving}>
                 {saving ? "Saving..." : "Save"}
               </Button>
             </div>
@@ -620,6 +818,7 @@ export default function AdminSettingsPage() {
 
       {/* Meeting Platforms */}
       <CollapsibleCard
+        id="meeting-platforms"
         title="Meeting Platforms"
         description="Configure video meeting options for tutoring sessions. When a lesson is booked, a meeting link is automatically generated and sent to the tutor and student."
       >
@@ -836,6 +1035,7 @@ export default function AdminSettingsPage() {
 
       {/* Subject Catalog */}
       <CollapsibleCard
+        id="subject-catalog"
         title="Subject Catalog"
         description="Manage the subjects available for tutors to select. Drag to reorder categories and subjects."
         defaultOpen
@@ -1053,6 +1253,8 @@ export default function AdminSettingsPage() {
           </p>
         </CardContent>
       </CollapsibleCard>
+        </div>
+      </div>
     </div>
   );
 }

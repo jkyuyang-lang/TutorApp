@@ -26,8 +26,8 @@ export default async function TutorLayout({
   return (
     <div className="flex min-h-screen flex-col">
       <AppNav user={user} profile={profile} />
-      <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-5xl">{children}</div>
+      <main className="flex-1 px-6 py-6">
+        <div className="mx-auto max-w-6xl">{children}</div>
       </main>
     </div>
   );

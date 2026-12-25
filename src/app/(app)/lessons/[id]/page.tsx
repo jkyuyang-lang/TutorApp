@@ -326,7 +326,7 @@ export default function LessonDetailPage() {
 
           {canJoin && meetingLink && (
             <Button className="w-full mt-4" size="md" render={<a href={meetingLink} target="_blank" rel="noopener noreferrer" />}>
-              Join Lesson
+              Join lesson
             </Button>
           )}
 
