@@ -189,7 +189,7 @@ export default function AdminSettingsPage() {
     min_notice_hours: number;
     booking_window_days: number;
     max_lessons_per_day: number | null;
-    cancellation_policy: { full_refund_hours: number; partial_refund_pct: number; no_show_charge_pct: number };
+    cancellation_policy: { full_refund_hours: number; full_refund_pct?: number; partial_refund_hours?: number; partial_refund_pct: number; no_show_charge_pct: number };
   } | null>(null);
   const [policySaving, setPolicySaving] = useState(false);
   const [policyMessage, setPolicyMessage] = useState<string | null>(null);
@@ -762,7 +762,25 @@ export default function AdminSettingsPage() {
                       })
                     }
                   />
-                  <span className="text-muted-foreground">hours or more before the lesson = 100% refund</span>
+                  <span className="text-muted-foreground">hours or more before the lesson =</span>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    required
+                    className="w-20"
+                    value={policySettings.cancellation_policy.full_refund_pct ?? 100}
+                    onChange={(e) =>
+                      setPolicySettings({
+                        ...policySettings,
+                        cancellation_policy: {
+                          ...policySettings.cancellation_policy,
+                          full_refund_pct: parseInt(e.target.value) || 0,
+                        },
+                      })
+                    }
+                  />
+                  <span className="text-muted-foreground">% refund</span>
                 </div>
               </div>
 
@@ -770,7 +788,24 @@ export default function AdminSettingsPage() {
               <div className="space-y-2">
                 <p className="text-sm font-medium">Partial refund</p>
                 <div className="flex items-center gap-2 text-sm">
-                  <span className="text-muted-foreground">Cancel under {policySettings.cancellation_policy.full_refund_hours}h before =</span>
+                  <span className="text-muted-foreground">Cancel under</span>
+                  <Input
+                    type="number"
+                    min="0"
+                    required
+                    className="w-20"
+                    value={policySettings.cancellation_policy.partial_refund_hours ?? policySettings.cancellation_policy.full_refund_hours}
+                    onChange={(e) =>
+                      setPolicySettings({
+                        ...policySettings,
+                        cancellation_policy: {
+                          ...policySettings.cancellation_policy,
+                          partial_refund_hours: parseInt(e.target.value) || 0,
+                        },
+                      })
+                    }
+                  />
+                  <span className="text-muted-foreground">hours before =</span>
                   <Input
                     type="number"
                     min="0"
