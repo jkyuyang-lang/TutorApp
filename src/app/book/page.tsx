@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { loadStripe } from "@stripe/stripe-js";
-import { Elements, CardNumberElement, CardExpiryElement, CardCvcElement, useStripe, useElements } from "@stripe/react-stripe-js";
+import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -1034,40 +1034,9 @@ function CheckoutForm({
     }
   }
 
-  const elementStyle = {
-    base: {
-      fontSize: "14px",
-      fontFamily: '"Rubik", ui-sans-serif, system-ui, sans-serif',
-      color: "#1a1a2e",
-      "::placeholder": { color: "#a0a0b0" },
-    },
-    invalid: { color: "#e53e3e" },
-  };
-
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="space-y-3">
-        <div>
-          <label className="text-sm font-medium mb-1 block">Card number</label>
-          <div className="rounded-lg border border-input bg-white px-3 py-2.5">
-            <CardNumberElement options={{ style: elementStyle, showIcon: true }} />
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-sm font-medium mb-1 block">Expiration date</label>
-            <div className="rounded-lg border border-input bg-white px-3 py-2.5">
-              <CardExpiryElement options={{ style: elementStyle }} />
-            </div>
-          </div>
-          <div>
-            <label className="text-sm font-medium mb-1 block">Security code</label>
-            <div className="rounded-lg border border-input bg-white px-3 py-2.5">
-              <CardCvcElement options={{ style: elementStyle }} />
-            </div>
-          </div>
-        </div>
-      </div>
+      <PaymentElement options={{ layout: "tabs" }} />
 
       <label className="flex items-center gap-2 text-sm cursor-pointer">
         <input
