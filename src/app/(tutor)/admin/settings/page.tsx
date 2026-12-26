@@ -194,6 +194,11 @@ export default function AdminSettingsPage() {
   const [policySaving, setPolicySaving] = useState(false);
   const [policyMessage, setPolicyMessage] = useState<string | null>(null);
 
+  // Commission rate state
+  const [commissionRate, setCommissionRate] = useState(20);
+  const [commissionSaving, setCommissionSaving] = useState(false);
+  const [commissionMessage, setCommissionMessage] = useState<string | null>(null);
+
   // Payment methods state (Zelle / Venmo / PayPal)
   const [pmForm, setPmForm] = useState({ zelle: "", venmo: "", paypal: "" });
   const [pmSaving, setPmSaving] = useState(false);
@@ -275,6 +280,7 @@ export default function AdminSettingsPage() {
         setGoogleMeetEmail(gmCreds?.email ?? null);
         const pm = data.settings.payment_methods as Record<string, string> | null;
         if (pm) setPmForm({ zelle: pm.zelle || "", venmo: pm.venmo || "", paypal: pm.paypal || "" });
+        if (data.settings.tutor_commission_rate != null) setCommissionRate(data.settings.tutor_commission_rate as number);
       }
       const policyData = await policiesRes.json();
       if (policiesRes.ok && policyData.policies) {
@@ -688,6 +694,42 @@ export default function AdminSettingsPage() {
                     }
                   />
                 </div>
+              </div>
+              <div className="space-y-2 max-w-xs">
+                <Label required>Tutor commission rate (%)</Label>
+                <div className="flex items-center gap-3">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    required
+                    value={commissionRate}
+                    onChange={(e) => setCommissionRate(parseInt(e.target.value) || 0)}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={commissionSaving}
+                    onClick={async () => {
+                      setCommissionSaving(true);
+                      setCommissionMessage(null);
+                      await fetch("/api/admin/settings", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ key: "tutor_commission_rate", value: commissionRate }),
+                      });
+                      setCommissionSaving(false);
+                      setCommissionMessage("Saved!");
+                      setTimeout(() => setCommissionMessage(null), 2000);
+                    }}
+                  >
+                    {commissionSaving ? "Saving..." : "Save"}
+                  </Button>
+                </div>
+                {commissionMessage && <p className="text-sm text-green-600">{commissionMessage}</p>}
+                <p className="text-xs text-muted-foreground">
+                  Percentage of each lesson payment retained by the platform. Tutors receive the remainder.
+                </p>
               </div>
             </CardContent>
           </CollapsibleCard>
