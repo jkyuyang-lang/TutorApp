@@ -279,6 +279,11 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
     email_alias: "",
   });
 
+  // Manual payment methods (Zelle / Venmo / PayPal)
+  const [paymentInfoForm, setPaymentInfoForm] = useState({ zelle: "", venmo: "", paypal: "" });
+  const [paymentInfoSaving, setPaymentInfoSaving] = useState(false);
+  const [paymentInfoSaved, setPaymentInfoSaved] = useState(false);
+
   // Admin-enabled meeting platforms
   const [enabledPlatforms, setEnabledPlatforms] = useState<string[]>([]);
 
@@ -475,6 +480,10 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
       email_alias: tutor.email_alias || "",
     });
     setTutorId(tutor.id);
+
+    // Load manual payment info
+    const pi = (tutor.payment_info as Record<string, string>) || {};
+    setPaymentInfoForm({ zelle: pi.zelle || "", venmo: pi.venmo || "", paypal: pi.paypal || "" });
 
     // Load admin-enabled meeting platforms
     const { data: platformsSetting } = await supabase
@@ -931,6 +940,7 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
       );
     }
     if (!hidePersonalInfo && !hidePassword) s.push({ id: "password", label: "Password" });
+    s.push({ id: "payment-methods", label: "Payment methods" });
     s.push({ id: "direct-deposit", label: "Direct deposit" });
     return s;
   }, [userRole, hidePersonalInfo, hidePassword]);
@@ -1776,6 +1786,59 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
       </form>
 
       {!hidePersonalInfo && !hidePassword && <ChangePasswordForm sectionId="password" />}
+
+      {/* Payment Methods — Zelle / Venmo / PayPal */}
+      <CollapsibleCard id="payment-methods" title="Payment methods" description="Allow clients to pay via Zelle, Venmo, or PayPal. Leave blank to hide an option.">
+        <CardContent className="space-y-4">
+          <div className="space-y-3">
+            <div>
+              <Label className="text-xs">Zelle (email or phone)</Label>
+              <Input
+                value={paymentInfoForm.zelle}
+                onChange={(e) => setPaymentInfoForm((f) => ({ ...f, zelle: e.target.value }))}
+                placeholder="e.g. yourname@email.com"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Venmo username</Label>
+              <Input
+                value={paymentInfoForm.venmo}
+                onChange={(e) => setPaymentInfoForm((f) => ({ ...f, venmo: e.target.value }))}
+                placeholder="e.g. @YourName"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">PayPal (email or PayPal.me link)</Label>
+              <Input
+                value={paymentInfoForm.paypal}
+                onChange={(e) => setPaymentInfoForm((f) => ({ ...f, paypal: e.target.value }))}
+                placeholder="e.g. yourname@email.com"
+              />
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button
+              size="sm"
+              disabled={paymentInfoSaving}
+              onClick={async () => {
+                if (!tutorId) return;
+                setPaymentInfoSaving(true);
+                const info: Record<string, string> = {};
+                if (paymentInfoForm.zelle.trim()) info.zelle = paymentInfoForm.zelle.trim();
+                if (paymentInfoForm.venmo.trim()) info.venmo = paymentInfoForm.venmo.trim();
+                if (paymentInfoForm.paypal.trim()) info.paypal = paymentInfoForm.paypal.trim();
+                const supabase = createClient();
+                await supabase.from("tutors").update({ payment_info: info }).eq("id", tutorId);
+                setPaymentInfoSaving(false);
+                setPaymentInfoSaved(true);
+                setTimeout(() => setPaymentInfoSaved(false), 2000);
+              }}
+            >
+              {paymentInfoSaving ? "Saving..." : paymentInfoSaved ? "Saved!" : "Save"}
+            </Button>
+          </div>
+        </CardContent>
+      </CollapsibleCard>
 
       {/* Direct Deposit — outside the form, has its own API calls */}
       {!hideDirectDeposit && <DirectDepositCard targetProfileId={targetProfileId} />}

@@ -90,6 +90,8 @@ export default function BookingPage() {
   const [paymentAmountCents, setPaymentAmountCents] = useState(0);
   const [isFreeLesson, setIsFreeLesson] = useState(false);
   const [savePaymentMethod, setSavePaymentMethod] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"card" | "zelle" | "venmo" | "paypal">("card");
+  const [tutorPaymentInfo, setTutorPaymentInfo] = useState<Record<string, string>>({});
 
   // Track whether we need to restore slots after tutorId loads
   const [pendingRestore, setPendingRestore] = useState<{ duration: number } | null>(null);
@@ -164,7 +166,7 @@ export default function BookingPage() {
 
     // Use tutor_id from query params (UUID or slug), or fall back to first tutor
     const paramTutorId = searchParams.get("tutor_id");
-    let tutorQuery = supabase.from("tutors").select("id");
+    let tutorQuery = supabase.from("tutors").select("id, payment_info");
     if (paramTutorId) {
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paramTutorId);
       tutorQuery = tutorQuery.eq(isUUID ? "id" : "slug", paramTutorId);
@@ -175,6 +177,9 @@ export default function BookingPage() {
 
     if (tutor) {
       setTutorId(tutor.id);
+      if (tutor.payment_info && typeof tutor.payment_info === "object") {
+        setTutorPaymentInfo(tutor.payment_info as Record<string, string>);
+      }
 
       // Fetch tutor name when a specific tutor is selected
       if (paramTutorId) {
@@ -350,13 +355,13 @@ export default function BookingPage() {
     setSubmitting(false);
   }
 
-  // Initialize payment when we enter review step with a hold
+  // Initialize payment when we enter review step with a hold (card only)
   useEffect(() => {
-    if (step === "review" && holdLessonId && !clientSecret && !isFreeLesson) {
+    if (step === "review" && holdLessonId && !clientSecret && !isFreeLesson && paymentMethod === "card") {
       initPayment();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, holdLessonId, savePaymentMethod]);
+  }, [step, holdLessonId, savePaymentMethod, paymentMethod]);
 
   // Create payment intent when entering review step
   async function initPayment() {
@@ -385,6 +390,27 @@ export default function BookingPage() {
     } catch {
       setError("Failed to connect to payment service. Please try again.");
     }
+  }
+
+  async function handleManualPaymentConfirm() {
+    if (!holdLessonId) return;
+    setSubmitting(true);
+    setError(null);
+
+    const confirmRes = await fetch("/api/book/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lesson_id: holdLessonId, payment_method: paymentMethod }),
+    });
+
+    const confirmData = await confirmRes.json();
+    if (!confirmRes.ok) {
+      setError(confirmData.error || "Failed to confirm booking");
+      setSubmitting(false);
+      return;
+    }
+
+    router.push(`/book/confirmation/${holdLessonId}`);
   }
 
   async function handleFreeConfirm() {
@@ -884,8 +910,67 @@ export default function BookingPage() {
               By confirming, you agree to the tutor&apos;s cancellation policy.
             </p>
 
-            {/* Embedded payment form */}
-            {clientSecret && (
+            {/* Payment method selector */}
+            {!isFreeLesson && (tutorPaymentInfo.zelle || tutorPaymentInfo.venmo || tutorPaymentInfo.paypal) && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Payment method</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("card")}
+                    className={`rounded-lg border-2 px-3 py-1.5 text-sm font-medium transition-colors ${
+                      paymentMethod === "card"
+                        ? "border-gold-400 bg-gold-400/20"
+                        : "border-muted hover:bg-gold-400/10 hover:border-gold-400/30"
+                    }`}
+                  >
+                    Card
+                  </button>
+                  {tutorPaymentInfo.zelle && (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod("zelle")}
+                      className={`rounded-lg border-2 px-3 py-1.5 text-sm font-medium transition-colors ${
+                        paymentMethod === "zelle"
+                          ? "border-gold-400 bg-gold-400/20"
+                          : "border-muted hover:bg-gold-400/10 hover:border-gold-400/30"
+                      }`}
+                    >
+                      Zelle
+                    </button>
+                  )}
+                  {tutorPaymentInfo.venmo && (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod("venmo")}
+                      className={`rounded-lg border-2 px-3 py-1.5 text-sm font-medium transition-colors ${
+                        paymentMethod === "venmo"
+                          ? "border-gold-400 bg-gold-400/20"
+                          : "border-muted hover:bg-gold-400/10 hover:border-gold-400/30"
+                      }`}
+                    >
+                      Venmo
+                    </button>
+                  )}
+                  {tutorPaymentInfo.paypal && (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod("paypal")}
+                      className={`rounded-lg border-2 px-3 py-1.5 text-sm font-medium transition-colors ${
+                        paymentMethod === "paypal"
+                          ? "border-gold-400 bg-gold-400/20"
+                          : "border-muted hover:bg-gold-400/10 hover:border-gold-400/30"
+                      }`}
+                    >
+                      PayPal
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Card payment form */}
+            {paymentMethod === "card" && clientSecret && (
               <Elements
                 stripe={stripePromise}
                 options={{
@@ -953,9 +1038,40 @@ export default function BookingPage() {
               </Elements>
             )}
 
-            {!clientSecret && !isFreeLesson && (
+            {paymentMethod === "card" && !clientSecret && !isFreeLesson && (
               <div className="flex items-center justify-center py-4 text-sm text-muted-foreground">
                 Loading payment form...
+              </div>
+            )}
+
+            {/* Manual payment (Zelle / Venmo / PayPal) */}
+            {paymentMethod !== "card" && !isFreeLesson && (
+              <div className="space-y-4">
+                <div className="rounded-lg border bg-white p-4 space-y-3">
+                  <p className="text-sm font-medium">
+                    Send <span className="font-bold">${price}</span> via{" "}
+                    {paymentMethod === "zelle" ? "Zelle" : paymentMethod === "venmo" ? "Venmo" : "PayPal"}
+                  </p>
+                  <div className="rounded-lg bg-muted/30 px-4 py-3">
+                    <p className="text-xs text-muted-foreground mb-1">
+                      {paymentMethod === "zelle" ? "Zelle recipient" : paymentMethod === "venmo" ? "Venmo username" : "PayPal address"}
+                    </p>
+                    <p className="text-sm font-medium select-all">
+                      {tutorPaymentInfo[paymentMethod]}
+                    </p>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    After sending the payment, click &ldquo;Confirm booking&rdquo; below.
+                    Your lesson will be confirmed and the tutor will verify receipt of payment.
+                  </p>
+                </div>
+                <Button
+                  onClick={handleManualPaymentConfirm}
+                  disabled={submitting}
+                  size="md" className="w-full"
+                >
+                  {submitting ? "Confirming..." : "Confirm booking"}
+                </Button>
               </div>
             )}
           </CardContent>

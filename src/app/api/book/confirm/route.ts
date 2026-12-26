@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lesson_id, payment_intent_id, cancel } = await req.json();
+  const { lesson_id, payment_intent_id, payment_method, cancel } = await req.json();
   if (!lesson_id) {
     return NextResponse.json({ error: "Missing lesson_id" }, { status: 400 });
   }
@@ -123,6 +123,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (price > 0) {
+      const isManualPayment = payment_method && payment_method !== "card";
       await adminClient.from("payments").insert({
         lesson_id,
         payer_id: profile.id,
@@ -130,6 +131,7 @@ export async function POST(req: NextRequest) {
         amount_cents: Math.round(price * 100),
         status: payment_intent_id ? "succeeded" : "pending",
         stripe_payment_intent_id: payment_intent_id || null,
+        payment_method: isManualPayment ? payment_method : "card",
       });
     }
   }
