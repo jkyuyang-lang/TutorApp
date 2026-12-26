@@ -161,7 +161,7 @@ export default function TutorApplicationsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Tutor Applications</h1>
+        <h1 className="text-2xl font-bold">Tutor applications</h1>
         <div className="flex gap-2">
           {["all", "pending", "approved", "needs_more_info", "denied"].map((f) => (
             <Button

@@ -90,7 +90,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
         *,
         subjects(name),
         learners(full_name),
-        tutors(id, profile_id, meeting_link, profiles(full_name)),
+        tutors(id, slug, profile_id, meeting_link, profiles(full_name)),
         lesson_notes(covered, homework, next_steps, status),
         payments(amount_cents, status)
       `)
@@ -269,7 +269,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
     const isUpcoming = start > now && !["canceled", "late_cancel"].includes(lesson.status as string);
     const meetingLink = (lesson.meeting_link as string) || (lesson.tutors as { meeting_link: string | null })?.meeting_link;
     const canJoin = isUpcoming && lesson.status === "confirmed" && start.getTime() - now.getTime() < 15 * 60 * 1000;
-    const tutorData = lesson.tutors as { profile_id: string; profiles: { full_name: string } } | null;
+    const tutorData = lesson.tutors as { id: string; slug: string | null; profile_id: string; profiles: { full_name: string } } | null;
     const tutorProfile = tutorData?.profiles;
     const rawNotes = lesson.lesson_notes;
     const notes = Array.isArray(rawNotes) ? rawNotes as LessonNote[] : rawNotes ? [rawNotes as LessonNote] : [];
@@ -301,6 +301,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
             <LessonDetailsContent
               learnerName={(lesson.learners as { full_name: string })?.full_name}
               tutorName={tutorProfile?.full_name}
+              tutorHref={tutorData ? `/tutor/${tutorData.slug || tutorData.id}` : null}
               startsAt={lesson.starts_at as string}
               endsAt={lesson.ends_at as string}
               format={lesson.format as string}

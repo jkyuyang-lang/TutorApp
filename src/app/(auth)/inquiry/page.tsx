@@ -81,7 +81,7 @@ export default function InquiryPage() {
           </CardDescription>
         </CardHeader>
         <CardFooter>
-          <Link href="/" className="text-sm text-muted-foreground hover:underline">
+          <Link href="/" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-blue-600">
             Back to profile
           </Link>
         </CardFooter>
@@ -159,7 +159,7 @@ export default function InquiryPage() {
           <Button type="submit" className="w-full" disabled={loading || !tutorId}>
             {loading ? "Sending..." : "Send message"}
           </Button>
-          <Link href="/" className="text-sm text-muted-foreground hover:underline">
+          <Link href="/" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-blue-600">
             Back to profile
           </Link>
         </CardFooter>

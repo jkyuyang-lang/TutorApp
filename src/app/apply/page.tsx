@@ -213,7 +213,7 @@ export default function ApplyPage() {
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100">
             <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-green-600"><path d="m5 12 5 5L20 7" /></svg>
           </div>
-          <h1 className="text-2xl font-bold">Application Submitted!</h1>
+          <h1 className="text-2xl font-bold">Application submitted!</h1>
           <p className="text-muted-foreground">
             Your email has been verified. Thank you for your interest in joining our tutoring team. Someone from our team will be in touch soon.
           </p>

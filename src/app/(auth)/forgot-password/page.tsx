@@ -52,7 +52,7 @@ export default function ForgotPasswordPage() {
           </CardDescription>
         </CardHeader>
         <CardFooter>
-          <Link href="/login" className="text-sm text-muted-foreground hover:underline">
+          <Link href="/login" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-blue-600">
             Back to login
           </Link>
         </CardFooter>
@@ -91,7 +91,7 @@ export default function ForgotPasswordPage() {
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Sending..." : "Send reset link"}
           </Button>
-          <Link href="/login" className="text-sm text-muted-foreground hover:underline">
+          <Link href="/login" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-blue-600">
             Back to login
           </Link>
         </CardFooter>

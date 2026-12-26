@@ -290,7 +290,7 @@ export default function CalendarPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Calendar & Availability</h1>
+        <h1 className="text-2xl font-bold">Calendar & availability</h1>
         {tutorTimeZone && (
           <p className="text-sm text-muted-foreground">
             Times shown in {tutorTimeZone.replace(/_/g, " ")} timezone

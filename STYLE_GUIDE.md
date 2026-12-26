@@ -193,8 +193,8 @@ For "Add another…" or "Add a…" actions that reveal a hidden form section:
 
 ## Links (Navigation)
 
-- **Inline text links**: `text-primary underline-offset-4 hover:underline`
-- **Navigation links** (e.g., "Back to lessons"): Use `<Link>` with `text-base font-medium text-primary underline-offset-4 hover:underline`. Use an arrow prefix (← or →) for directionality. Center with `text-center`. Do NOT use `<Button>` for simple page navigation — buttons are for actions.
+- **Inline text links** (inside cards, forms, footers — NOT top nav): `underline underline-offset-4 hover:text-blue-600`. Always show the underline by default, and turn blue on hover. For links inside muted text, add `text-muted-foreground`. For prominent links (e.g., "Sign up", "Log in"), add `font-medium`.
+- **Navigation links** (e.g., "Back to lessons"): Use `<Link>` with `text-base font-medium underline underline-offset-4 hover:text-blue-600`. Use an arrow prefix (← or →) for directionality. Center with `text-center`. Do NOT use `<Button>` for simple page navigation — buttons are for actions.
 - **External links**: Append ↗ character to indicate new tab. Add `target="_blank" rel="noopener noreferrer"`.
 
 ## Reusable Components

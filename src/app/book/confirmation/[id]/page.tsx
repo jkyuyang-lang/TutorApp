@@ -117,7 +117,7 @@ export default async function ConfirmationPage({
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-green-600">
           <CheckIcon />
         </div>
-        <h1 className="text-2xl font-bold">Booking Confirmed!</h1>
+        <h1 className="text-2xl font-bold">Booking confirmed!</h1>
         <p className="text-muted-foreground">
           Your lesson has been scheduled.
         </p>

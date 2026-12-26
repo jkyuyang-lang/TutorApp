@@ -4,17 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { DataTable, type Column } from "@/components/data-table";
-import { lessonStatusColors, roleColors } from "@/lib/status-colors";
+import { lessonStatusColors, roleColors, userStatusColors } from "@/lib/status-colors";
 import { createClient } from "@/lib/supabase/client";
 import { formatPhone } from "@/lib/phone";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -27,7 +22,8 @@ import {
 import { ArrowLeft } from "lucide-react";
 import { formatShortDate } from "@/lib/format";
 import { LessonDetailModal } from "@/components/lesson-detail-modal";
-import { ProfileForm } from "@/components/profile-form";
+import { Label } from "@/components/ui/label";
+import { TimeZonePicker } from "@/components/timezone-picker";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { ManageLearners } from "@/components/manage-learners";
 import { CollapsibleCard } from "@/components/collapsible-card";
@@ -42,6 +38,7 @@ interface Profile {
   email: string;
   phone: string | null;
   time_zone: string;
+  status: string;
   created_at: string;
   updated_at: string;
 }
@@ -137,6 +134,13 @@ export default function AdminUserDetailPage() {
   const [tutors, setTutors] = useState<TutorInfo[]>([]);
   const [financial, setFinancial] = useState<Financial | null>(null);
 
+  // Editable account fields
+  const [editFirstName, setEditFirstName] = useState("");
+  const [editLastName, setEditLastName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editTimeZone, setEditTimeZone] = useState("");
+  const [accountSaving, setAccountSaving] = useState(false);
+
   // Lesson table controls
   const [lessonFilter, setLessonFilter] = useState<LessonFilter>("");
   const [lessonSearch, setLessonSearch] = useState("");
@@ -171,6 +175,12 @@ export default function AdminUserDetailPage() {
       setConversations(data.conversations);
       setTutors(data.tutors);
       setFinancial(data.financial);
+      // Populate editable fields
+      const parts = (data.profile.full_name ?? "").split(" ");
+      setEditFirstName(parts[0] ?? "");
+      setEditLastName(parts.slice(1).join(" "));
+      setEditPhone(data.profile.phone ?? "");
+      setEditTimeZone(data.profile.time_zone ?? "");
     }
     setLoading(false);
   }, [id]);
@@ -178,6 +188,23 @@ export default function AdminUserDetailPage() {
   useEffect(() => {
     if (authorized) loadData();
   }, [authorized, loadData]);
+
+  async function saveAccountInfo() {
+    setAccountSaving(true);
+    const full_name = `${editFirstName.trim()} ${editLastName.trim()}`.trim();
+    await fetch("/api/admin/users", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        profile_id: id,
+        full_name,
+        phone: editPhone || null,
+        time_zone: editTimeZone,
+      }),
+    });
+    await loadData();
+    setAccountSaving(false);
+  }
 
   const lessonColumns: Column<Lesson>[] = useMemo(() => [
     {
@@ -311,17 +338,31 @@ export default function AdminUserDetailPage() {
   const isClient = profile?.role === "client";
 
   const sections = useMemo(() => {
-    const s = [
-      { id: "account", label: "Account Info" },
+    const s: { id: string; label: string; children?: { id: string; label: string }[] }[] = [
+      { id: "account", label: "Account info" },
+      ...(isClient ? [{ id: "learners", label: "Learners" }] : []),
       { id: "lessons", label: "Lessons" },
       { id: "payments", label: "Payments" },
-      { id: "notes", label: "Lesson Notes" },
+      { id: "notes", label: "Lesson notes" },
       { id: "messages", label: "Messages" },
-      { id: "profile-settings", label: "Profile" },
     ];
-    if (isClient) s.push({ id: "learners", label: "Learners" });
     s.push({ id: "password", label: "Password" });
-    if (isTutor) s.push({ id: "tutor-profile", label: "Tutor Profile" });
+    if (isTutor) {
+      s.push({
+        id: "tutor-profile",
+        label: "Tutor profile",
+        children: [
+          { id: "personal-info", label: "Personal info" },
+          { id: "public-profile", label: "Public profile" },
+          { id: "pricing", label: "Pricing" },
+          { id: "subjects", label: "Subjects" },
+          { id: "calendar", label: "Calendar" },
+          { id: "availability", label: "Availability" },
+          { id: "time-off", label: "Time off" },
+          { id: "direct-deposit", label: "Direct deposit" },
+        ],
+      });
+    }
     return s;
   }, [isTutor, isClient]);
 
@@ -393,59 +434,112 @@ export default function AdminUserDetailPage() {
         <div className="flex-1 min-w-0 space-y-6">
 
           {/* Account Info */}
-          <CollapsibleCard id="account" title="Account Info">
-            <CardContent>
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="space-y-2 text-sm">
+          <CollapsibleCard id="account" title="Account info">
+            <CardContent className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-fname" required>First name</Label>
+                  <Input id="edit-fname" value={editFirstName} onChange={(e) => setEditFirstName(e.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-lname" required>Last name</Label>
+                  <Input id="edit-lname" value={editLastName} onChange={(e) => setEditLastName(e.target.value)} />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Email</Label>
+                  <Input value={profile.email} readOnly disabled />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-phone">Phone</Label>
+                  <Input id="edit-phone" type="tel" value={editPhone} onChange={(e) => setEditPhone(formatPhone(e.target.value))} />
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-tz">Time zone</Label>
+                  <TimeZonePicker value={editTimeZone} onChange={setEditTimeZone} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Status</Label>
+                  <Select
+                    value={profile.status}
+                    onValueChange={async (val) => {
+                      await fetch("/api/admin/users", {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ profile_id: profile.id, status: val }),
+                      });
+                      loadData();
+                    }}
+                  >
+                    <SelectTrigger>
+                      <Badge variant="secondary" className={`text-xs ${userStatusColors[profile.status] || ""}`}>
+                        {profile.status}
+                      </Badge>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="inactive">Inactive</SelectItem>
+                      <SelectItem value="suspended">Suspended</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-4 md:grid-cols-2 text-sm">
+                <div className="space-y-2">
                   <AccountInfoRow label="Account ID" value={profile.id} mono />
                   <AccountInfoRow label="Member since" value={`${memberSince.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} (${durationLabel})`} />
-                  <AccountInfoRow label="Phone" value={profile.phone ? formatPhone(profile.phone) : "—"} />
-                  <AccountInfoRow label="Time zone" value={profile.time_zone.replace(/_/g, " ")} />
                   <AccountInfoRow label="Role" value={profile.role} />
-                  {learners.length > 0 && (
-                    <div className="flex gap-4">
-                      <span className="w-28 shrink-0 text-muted-foreground">Learners</span>
-                      <span className="font-semibold">
-                        {learners.map((l) => (
-                          <span key={l.id} className="mr-2">
-                            {l.full_name}
-                            {l.is_self && <span className="text-muted-foreground text-xs font-normal"> (self)</span>}
-                            {l.grade_level && <span className="text-muted-foreground text-xs font-normal"> · {l.grade_level}</span>}
-                          </span>
-                        ))}
-                      </span>
-                    </div>
+                  {tutors.length === 0 ? (
+                    <AccountInfoRow label="Tutors" value="No tutors yet." />
+                  ) : (
+                    tutors.map((t, i) => (
+                      <div key={t.id} className="flex gap-4 items-center">
+                        <span className="w-28 shrink-0 text-muted-foreground">{i === 0 ? "Tutors" : ""}</span>
+                        <span className="flex items-center gap-2 font-semibold">
+                          <span className="h-2 w-2 rounded-full bg-green-500" />
+                          <Link href={`/admin/users/${t.profile_id}`} className="text-primary underline-offset-2 hover:underline">
+                            {t.full_name}
+                          </Link>
+                        </span>
+                      </div>
+                    ))
                   )}
                 </div>
 
-                <div className="space-y-2 text-sm">
+                <div className="space-y-2">
                   <InfoRow label="Total lessons" value={String(financial?.lesson_count ?? 0)} />
                   <InfoRow label="Total paid" value={`$${((financial?.total_paid_cents ?? 0) / 100).toFixed(2)}`} bold />
                   <InfoRow label="Total refunded" value={`$${((financial?.total_refunded_cents ?? 0) / 100).toFixed(2)}`} bold />
                   <Separator />
                   <InfoRow label="Net revenue" value={`$${((financial?.net_revenue_cents ?? 0) / 100).toFixed(2)}`} bold />
                 </div>
+              </div>
 
-                <div className="text-sm">
-                  <p className="text-muted-foreground mb-2 font-medium">Tutors</p>
-                  {tutors.length === 0 ? (
-                    <p className="text-muted-foreground">No tutors yet.</p>
-                  ) : (
-                    <ul className="space-y-1">
-                      {tutors.map((t) => (
-                        <li key={t.id} className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-green-500" />
-                          <Link href={`/admin/users/${t.profile_id}`} className="text-primary underline-offset-2 hover:underline">
-                            {t.full_name}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => loadData()}>Cancel</Button>
+                <Button size="sm" onClick={saveAccountInfo} disabled={accountSaving}>
+                  {accountSaving ? "Saving..." : "Save"}
+                </Button>
               </div>
             </CardContent>
           </CollapsibleCard>
+
+          {/* Learners */}
+          {isClient && (
+            <CollapsibleCard id="learners" title="Learners" description="Manage learners for this account.">
+              <CardContent>
+                <ManageLearners profileId={profile.id} />
+              </CardContent>
+            </CollapsibleCard>
+          )}
 
           {/* Lessons */}
           <CollapsibleCard id="lessons" title={`Lessons (${filteredLessons.length})`}>
@@ -610,24 +704,11 @@ export default function AdminUserDetailPage() {
             </CardContent>
           </CollapsibleCard>
 
-          {/* Settings sections */}
-          <ProfileForm profileId={profile.id} email={profile.email} onSaved={loadData} sectionId="profile-settings" />
-          {isClient && (
-            <CollapsibleCard id="learners" title="Learners" description="Manage learners for this account.">
-              <CardContent>
-                <ManageLearners profileId={profile.id} />
-              </CardContent>
-            </CollapsibleCard>
-          )}
           <ChangePasswordForm profileId={profile.id} email={profile.email} sectionId="password" />
 
-          {/* Tutor Profile */}
+          {/* Tutor Profile — rendered inline, sub-sections in outer nav accordion */}
           {isTutor && (
-            <CollapsibleCard id="tutor-profile" title="Tutor Profile">
-              <CardContent>
-                <TutorProfileContent targetProfileId={profile.id} />
-              </CardContent>
-            </CollapsibleCard>
+            <TutorProfileContent targetProfileId={profile.id} hideNav hidePassword />
           )}
         </div>
       </div>

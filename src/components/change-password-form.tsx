@@ -90,7 +90,7 @@ export function ChangePasswordForm({ profileId, email, sectionId }: ChangePasswo
     return (
       <CollapsibleCard
         id={sectionId}
-        title="Password Reset"
+        title="Password reset"
         description="Send a password reset link to the user."
       >
         <CardContent className="space-y-4">
@@ -121,12 +121,12 @@ export function ChangePasswordForm({ profileId, email, sectionId }: ChangePasswo
   return (
     <CollapsibleCard
       id={sectionId}
-      title="Change Password"
+      title="Change password"
       description="Update your account password."
     >
       <CardContent className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="new-password" required>New Password</Label>
+          <Label htmlFor="new-password" required>New password</Label>
           <PasswordInput
             id="new-password"
             required
@@ -136,7 +136,7 @@ export function ChangePasswordForm({ profileId, email, sectionId }: ChangePasswo
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="confirm-password" required>Confirm Password</Label>
+          <Label htmlFor="confirm-password" required>Confirm password</Label>
           <PasswordInput
             id="confirm-password"
             required

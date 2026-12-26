@@ -40,7 +40,25 @@ export async function PublicShell({
       .select("id, role, full_name, avatar_url")
       .eq("user_id", user.id)
       .single();
-    authProfile = data;
+    if (data) {
+      authProfile = data;
+    } else if (user.email_confirmed_at) {
+      // Auto-create profile for newly verified users (e.g. after OTP during booking)
+      const fullName = user.user_metadata?.full_name || "New User";
+      const phone = user.user_metadata?.phone || null;
+      const { data: newProfile } = await supabase
+        .from("profiles")
+        .insert({
+          user_id: user.id,
+          role: "client",
+          full_name: fullName,
+          phone,
+          time_zone: "America/New_York",
+        })
+        .select("id, role, full_name, avatar_url")
+        .single();
+      authProfile = newProfile;
+    }
   }
 
   return (

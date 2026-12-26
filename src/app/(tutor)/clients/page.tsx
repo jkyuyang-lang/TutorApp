@@ -271,7 +271,7 @@ export default function ClientsPage() {
       },
       {
         key: "full_name",
-        label: "Client Name",
+        label: "Client name",
         sortable: true,
         sortValue: (row) => row.full_name.toLowerCase(),
         render: (row) => (
@@ -320,7 +320,7 @@ export default function ClientsPage() {
       },
       {
         key: "member_since",
-        label: "Member Since",
+        label: "Member since",
         sortable: true,
         sortValue: (row) => new Date(row.member_since).getTime(),
         cellClassName: "text-muted-foreground",

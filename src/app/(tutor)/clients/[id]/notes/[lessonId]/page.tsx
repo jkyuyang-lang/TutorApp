@@ -170,7 +170,7 @@ export default function LessonNotesPage() {
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Lesson Notes</h1>
+          <h1 className="text-2xl font-bold">Lesson notes</h1>
           {lessonInfo && (
             <p className="text-sm text-muted-foreground">
               {lessonInfo.subject} · {lessonInfo.learner} · {lessonInfo.date}

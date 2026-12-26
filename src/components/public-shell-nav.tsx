@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 
 const navLinks = [
@@ -17,6 +18,14 @@ export function PublicShellNav({ transparent }: { transparent?: boolean }) {
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // Build redirect param from current URL (for login/signup links)
+  const currentUrl = pathname + (searchParams.toString() ? `?${searchParams.toString()}` : "");
+  const skipRedirect = pathname === "/" || pathname === "/login" || pathname === "/signup";
+  const loginHref = skipRedirect ? "/login" : `/login?redirect=${encodeURIComponent(currentUrl)}`;
+  const signupHref = skipRedirect ? "/signup" : `/signup?redirect=${encodeURIComponent(currentUrl)}`;
 
   useEffect(() => {
     if (!transparent) return;
@@ -63,11 +72,11 @@ export function PublicShellNav({ transparent }: { transparent?: boolean }) {
             ))}
           </nav>
           <div className="flex items-center gap-3">
-            <Link href="/login" className={`text-sm text-muted-foreground hover:text-foreground transition-opacity duration-300 ${open ? "opacity-0 pointer-events-none" : ""}`}>
+            <Link href={loginHref} className={`text-sm text-muted-foreground hover:text-foreground transition-opacity duration-300 ${open ? "opacity-0 pointer-events-none" : ""}`}>
               Log in
             </Link>
             <div className={`transition-opacity duration-300 ${open ? "opacity-0 pointer-events-none" : ""}`}>
-              <Button size="sm" render={<Link href="/signup" />}>Sign up</Button>
+              <Button size="sm" render={<Link href={signupHref} />}>Sign up</Button>
             </div>
             <button
               type="button"
@@ -103,10 +112,10 @@ export function PublicShellNav({ transparent }: { transparent?: boolean }) {
             ))}
           </nav>
           <div className="px-6 py-6 border-t border-white/10 flex flex-col gap-3">
-            <Link href="/login" onClick={() => setOpen(false)} className="text-center text-sm text-white/80 hover:text-white transition-colors py-2">
+            <Link href={loginHref} onClick={() => setOpen(false)} className="text-center text-sm text-white/80 hover:text-white transition-colors py-2">
               Log in
             </Link>
-            <Button size="md" className="w-full bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold" render={<Link href="/signup" onClick={() => setOpen(false)} />}>
+            <Button size="md" className="w-full bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold" render={<Link href={signupHref} onClick={() => setOpen(false)} />}>
               Sign up
             </Button>
           </div>

@@ -14,8 +14,11 @@ import { Separator } from "@/components/ui/separator";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, X, GripVertical } from "lucide-react";
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { ChangePasswordForm } from "@/components/change-password-form";
 import { SectionNav } from "@/components/section-nav";
+import { TimeZonePicker } from "@/components/timezone-picker";
 import { CARRIER_OPTIONS } from "@/lib/carriers";
+import { roleColors } from "@/lib/status-colors";
 import {
   DndContext,
   closestCenter,
@@ -241,7 +244,7 @@ function SortableProfileSubject({
   );
 }
 
-export function TutorProfileContent({ targetProfileId }: { targetProfileId?: string }) {
+export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo, hideDirectDeposit, hidePassword }: { targetProfileId?: string; hideNav?: boolean; hidePersonalInfo?: boolean; hideDirectDeposit?: boolean; hidePassword?: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState(true);
@@ -255,6 +258,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
     if (error === "missing_params") return "Error: OAuth callback was missing required parameters.";
     return null;
   });
+  const [email, setEmail] = useState("");
   const [profileForm, setProfileForm] = useState({
     first_name: "",
     last_name: "",
@@ -427,6 +431,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
     } else {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
+      setEmail(user.email || "");
       const { data } = await supabase
         .from("profiles")
         .select("*")
@@ -914,20 +919,21 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
   }
 
   const sections = useMemo(() => {
-    const s = [{ id: "personal-info", label: "Personal Info" }];
+    const s = [{ id: "personal-info", label: "Personal info" }];
     if (userRole !== "superadmin") {
       s.push(
-        { id: "public-profile", label: "Public Profile" },
+        { id: "public-profile", label: "Public profile" },
         { id: "pricing", label: "Pricing" },
         { id: "subjects", label: "Subjects" },
         { id: "calendar", label: "Calendar" },
         { id: "availability", label: "Availability" },
-        { id: "time-off", label: "Time Off" },
+        { id: "time-off", label: "Time off" },
       );
     }
-    s.push({ id: "direct-deposit", label: "Direct Deposit" });
+    if (!hidePersonalInfo && !hidePassword) s.push({ id: "password", label: "Password" });
+    s.push({ id: "direct-deposit", label: "Direct deposit" });
     return s;
-  }, [userRole]);
+  }, [userRole, hidePersonalInfo, hidePassword]);
 
   if (loading) {
     return <p className="py-12 text-center text-muted-foreground">Loading...</p>;
@@ -1012,9 +1018,11 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
       {!targetProfileId && (
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold">Edit Profile</h1>
+            <h1 className="text-2xl font-bold">Profile</h1>
             {userRole && (
-              <Badge variant="secondary" className="capitalize">{userRole}</Badge>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${roleColors[userRole] || ""}`}>
+                {userRole === "superadmin" ? "Super Admin" : userRole.charAt(0).toUpperCase() + userRole.slice(1)}
+              </span>
             )}
           </div>
           {userRole !== "superadmin" && (
@@ -1045,11 +1053,12 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
         </div>
       )}
 
-      <div className="flex gap-8">
-        <SectionNav sections={sections} />
-        <div className="flex-1 min-w-0 space-y-6">
+      <div className={hideNav ? "" : "flex gap-8"}>
+        {!hideNav && <SectionNav sections={sections} />}
+        <div className={hideNav ? "space-y-6" : "flex-1 min-w-0 space-y-6"}>
       <form onSubmit={handleSave} className="space-y-6">
-        <CollapsibleCard id="personal-info" title="Personal Info" defaultOpen>
+        {!hidePersonalInfo && (
+        <CollapsibleCard id="personal-info" title="Personal info" defaultOpen>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -1071,7 +1080,20 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>Phone</Label>
+                <Label>Email</Label>
+                <Input value={email} disabled />
+              </div>
+              <div className="space-y-2">
+                <Label>Time zone</Label>
+                <TimeZonePicker
+                  value={profileForm.time_zone}
+                  onChange={(tz) => setProfileForm({ ...profileForm, time_zone: tz })}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Phone (optional)</Label>
                 <Input
                   type="tel"
                   value={profileForm.phone}
@@ -1111,11 +1133,12 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
             </div>
           </CardContent>
         </CollapsibleCard>
+        )}
 
         {userRole !== "superadmin" && (<>
         <CollapsibleCard
           id="public-profile"
-          title="Public Profile"
+          title="Public profile"
           description="This is shown to visitors and prospective clients."
         >
           <CardContent className="space-y-4">
@@ -1261,7 +1284,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
         {/* Session Location, Duration & Pricing */}
         <CollapsibleCard
           id="pricing"
-          title="Session Location, Duration, and Pricing"
+          title="Session location, duration, and pricing"
           description="Set your in-person locations, session lengths, and hourly rate."
         >
           <CardContent className="space-y-4">
@@ -1557,7 +1580,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
         </CollapsibleCard>
 
         {/* Calendar & Availability */}
-        <CollapsibleCard id="calendar" title="Calendar Integration">
+        <CollapsibleCard id="calendar" title="Calendar integration">
           <CardContent className="space-y-3">
             {calendarProvider === "none" ? (
               <>
@@ -1616,7 +1639,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
 
         <CollapsibleCard
           id="availability"
-          title="Weekly Availability"
+          title="Weekly availability"
           description={tutorTimeZone ? `Times shown in ${tutorTimeZone.replace(/_/g, " ")}` : undefined}
         >
           <CardContent>
@@ -1678,7 +1701,7 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
           </CardContent>
         </CollapsibleCard>
 
-        <CollapsibleCard id="time-off" title="Time Off">
+        <CollapsibleCard id="time-off" title="Time off">
           <CardContent className="space-y-4">
             {/* Existing time off entries */}
             {timeOffs.length > 0 && (
@@ -1752,15 +1775,17 @@ export function TutorProfileContent({ targetProfileId }: { targetProfileId?: str
         </>)}
       </form>
 
+      {!hidePersonalInfo && !hidePassword && <ChangePasswordForm sectionId="password" />}
+
       {/* Direct Deposit — outside the form, has its own API calls */}
-      <DirectDepositCard targetProfileId={targetProfileId} />
+      {!hideDirectDeposit && <DirectDepositCard targetProfileId={targetProfileId} />}
         </div>
       </div>
     </div>
   );
 }
 
-function DirectDepositCard({ targetProfileId }: { targetProfileId?: string }) {
+export function DirectDepositCard({ targetProfileId }: { targetProfileId?: string }) {
   const [status, setStatus] = useState<{
     connected: boolean;
     onboarding_complete: boolean;
@@ -1831,7 +1856,7 @@ function DirectDepositCard({ targetProfileId }: { targetProfileId?: string }) {
   }
 
   return (
-    <CollapsibleCard id="direct-deposit" title="Direct Deposit">
+    <CollapsibleCard id="direct-deposit" title="Direct deposit">
       <CardContent className="space-y-4">
         {error && (
           <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">

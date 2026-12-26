@@ -73,17 +73,40 @@ export function getTimeZoneLabel(tzId: string): string {
   return findEntry(tzId)?.label ?? tzId.replace(/_/g, " ");
 }
 
+function getBrowserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  } catch {
+    return "";
+  }
+}
+
 interface TimeZonePickerProps {
   value: string;
   onChange: (value: string) => void;
   id?: string;
+  /** Show "Use my location's time zone" checkbox. Default true. */
+  showAutoDetect?: boolean;
 }
 
-export function TimeZonePicker({ value, onChange, id }: TimeZonePickerProps) {
+export function TimeZonePicker({ value, onChange, id, showAutoDetect = true }: TimeZonePickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
+
+  const browserTz = useMemo(() => getBrowserTimeZone(), []);
+  const [autoDetect, setAutoDetect] = useState(showAutoDetect && !!browserTz);
+  const initializedRef = useRef(false);
+
+  // On mount, if auto-detect is on, set the value to the browser timezone
+  useEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    if (showAutoDetect && browserTz && autoDetect && value !== browserTz) {
+      onChange(browserTz);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectedEntry = findEntry(value);
   const displayLabel = selectedEntry?.label ?? value.replace(/_/g, " ");
@@ -131,13 +154,35 @@ export function TimeZonePicker({ value, onChange, id }: TimeZonePickerProps) {
     return map;
   }, [filtered]);
 
+  function handleAutoDetectChange(checked: boolean) {
+    setAutoDetect(checked);
+    if (checked && browserTz) {
+      onChange(browserTz);
+      setOpen(false);
+    }
+  }
+
   return (
-    <div id={id}>
+    <div id={id} className="space-y-2">
+      {showAutoDetect && browserTz && (
+        <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={autoDetect}
+            onChange={(e) => handleAutoDetectChange(e.target.checked)}
+            className="size-4 rounded border-input accent-primary cursor-pointer"
+          />
+          <span className="text-muted-foreground">
+            Use my location&apos;s time zone{autoDetect && ` (${getTimeZoneLabel(browserTz)})`}
+          </span>
+        </label>
+      )}
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => { setOpen(!open); setSearch(""); }}
-        className="flex h-8 w-full items-center justify-between rounded-lg border border-input bg-white px-2.5 py-2 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        onClick={() => { if (!autoDetect) { setOpen(!open); setSearch(""); } }}
+        disabled={autoDetect}
+        className={`flex h-8 w-full items-center justify-between rounded-lg border border-input bg-white px-2.5 py-2 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 ${autoDetect ? "opacity-50 cursor-not-allowed" : ""}`}
       >
         <span className={`truncate ${!value ? "text-muted-foreground" : ""}`}>{value ? displayLabel : "Select time zone"}</span>
         <svg
@@ -190,7 +235,7 @@ export function TimeZonePicker({ value, onChange, id }: TimeZonePickerProps) {
                     <button
                       key={tz.id}
                       type="button"
-                      onClick={() => { onChange(tz.id); setOpen(false); }}
+                      onClick={() => { onChange(tz.id); setOpen(false); setAutoDetect(tz.id === browserTz); }}
                       className={`flex w-full items-center justify-between px-4 py-2.5 text-sm transition-colors cursor-pointer ${
                         value === tz.id
                           ? "bg-gold-50 font-medium"

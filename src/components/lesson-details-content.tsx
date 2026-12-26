@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Separator } from "@/components/ui/separator";
 import { formatLongDate, formatTimeRange, formatCurrency } from "@/lib/format";
 
@@ -31,6 +32,8 @@ export interface LessonDetailsData {
   priceDollars?: number | null;
   /** Show the join help text for confirmation pages */
   showMeetingHelp?: boolean;
+  /** Link to tutor's profile page */
+  tutorHref?: string | null;
 }
 
 export function LessonDetailsContent({
@@ -47,6 +50,7 @@ export function LessonDetailsContent({
   lessonNotes,
   priceDollars,
   showMeetingHelp,
+  tutorHref,
 }: LessonDetailsData) {
   const publishedNote = lessonNotes?.find((n) => n.status === "published");
 
@@ -54,7 +58,18 @@ export function LessonDetailsContent({
     <div className="space-y-3 text-sm">
       {subjectName && <DetailRow label="Subject" value={subjectName} />}
       {learnerName !== undefined && <DetailRow label="Learner" value={learnerName} />}
-      {tutorName !== undefined && <DetailRow label="Tutor" value={tutorName} />}
+      {tutorName !== undefined && (
+        tutorHref ? (
+          <div className="flex justify-between text-sm">
+            <span className="text-muted-foreground">Tutor</span>
+            <Link href={tutorHref} className="font-medium capitalize text-primary underline underline-offset-4 hover:text-blue-600">
+              {tutorName || "—"}
+            </Link>
+          </div>
+        ) : (
+          <DetailRow label="Tutor" value={tutorName} />
+        )
+      )}
       <DetailRow
         label="Date"
         value={formatLongDate(startsAt)}
@@ -65,7 +80,7 @@ export function LessonDetailsContent({
       />
       {format && <DetailRow label="Format" value={format} />}
 
-      {meetingLink && (
+      {meetingLink && new Date(endsAt) > new Date() && (
         <div className="space-y-2">
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Meeting</span>

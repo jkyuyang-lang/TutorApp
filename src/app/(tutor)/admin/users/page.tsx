@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { roleColors } from "@/lib/status-colors";
+import { roleColors, userStatusColors } from "@/lib/status-colors";
 import { createClient } from "@/lib/supabase/client";
 import { formatPhone } from "@/lib/phone";
 import { Pencil, Trash2 } from "lucide-react";
@@ -38,6 +38,7 @@ interface UserRecord {
   email: string;
   phone: string | null;
   time_zone: string;
+  status: string;
   created_at: string;
   updated_at: string;
   lesson_count: number;
@@ -220,10 +221,11 @@ export default function AdminUsersPage() {
     if (!deleteTarget) return;
     setDeleting(true);
 
+    const isPending = deleteTarget.id.startsWith("pending_");
     const res = await fetch("/api/admin/users", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ profile_id: deleteTarget.id }),
+      body: JSON.stringify(isPending ? { user_id: deleteTarget.user_id } : { profile_id: deleteTarget.id }),
     });
 
     if (!res.ok) {
@@ -243,7 +245,7 @@ export default function AdminUsersPage() {
   const tutorAdminCount = (roleCounts["tutor"] || 0) + (roleCounts["admin"] || 0);
 
   const tabs = useMemo(() => [
-    { key: "", label: "All Users", count: allCount },
+    { key: "", label: "All users", count: allCount },
     { key: "client", label: "Clients", count: roleCounts["client"] || 0 },
     { key: "tutor", label: "Tutors / Admins", count: tutorAdminCount },
     { key: "superadmin", label: "Superadmins", count: roleCounts["superadmin"] || 0 },
@@ -286,11 +288,15 @@ export default function AdminUsersPage() {
     }
 
     cols.push({
-      key: "phone",
-      label: "Phone",
+      key: "status",
+      label: "Status",
       sortable: true,
-      render: (user) => <span className="text-muted-foreground">{user.phone ? formatPhone(user.phone) : "—"}</span>,
-      sortValue: (user) => user.phone || "",
+      render: (user) => (
+        <Badge variant="secondary" className={`text-xs ${userStatusColors[user.status] || ""}`}>
+          {user.status}
+        </Badge>
+      ),
+      sortValue: (user) => user.status,
     });
 
     if (showClientCols) {
@@ -337,32 +343,37 @@ export default function AdminUsersPage() {
         label: "Actions",
         sortable: false,
         align: "right",
-        render: (user) => (
-          <div className="flex justify-end gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 p-0"
-              onClick={(e) => {
-                e.stopPropagation();
-                openEdit(user);
-              }}
-            >
-              <Pencil className="size-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-              onClick={(e) => {
-                e.stopPropagation();
-                setDeleteTarget(user);
-              }}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </div>
-        ),
+        render: (user) => {
+          const isPending = user.id.startsWith("pending_");
+          return (
+            <div className="flex justify-end gap-1">
+              {!isPending && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 w-8 p-0"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openEdit(user);
+                  }}
+                >
+                  <Pencil className="size-4" />
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteTarget(user);
+                }}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+          );
+        },
       },
     );
 
@@ -376,7 +387,7 @@ export default function AdminUsersPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">User Management</h1>
+        <h1 className="text-2xl font-bold">User management</h1>
         <Button onClick={openCreate}>Add user</Button>
       </div>
 
@@ -390,7 +401,7 @@ export default function AdminUsersPage() {
               onClick={() => { setActiveTab(t.key as RoleTab); setPage(1); }}
               className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
                 activeTab === t.key
-                  ? "bg-primary/10 text-foreground font-medium"
+                  ? "text-foreground font-medium"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
               }`}
             >
@@ -420,7 +431,7 @@ export default function AdminUsersPage() {
             columns={columns}
             data={loading ? [] : users}
             rowKey={(user) => user.id}
-            onRowClick={(user) => router.push(`/admin/users/${user.id}`)}
+            onRowClick={(user) => { if (!user.id.startsWith("pending_")) router.push(`/admin/users/${user.id}`); }}
             emptyMessage={loading ? "Loading..." : "No users found."}
             sortKey={sortBy}
             sortDirection={sortOrder}

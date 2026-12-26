@@ -1,0 +1,118 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { stripe } from "@/lib/stripe";
+
+// GET — list saved payment methods for the current user
+export async function GET() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("stripe_customer_id")
+    .eq("user_id", user.id)
+    .single();
+
+  if (!profile?.stripe_customer_id) {
+    return NextResponse.json({ paymentMethods: [] });
+  }
+
+  const methods = await stripe.paymentMethods.list({
+    customer: profile.stripe_customer_id,
+    type: "card",
+  });
+
+  const paymentMethods = methods.data.map((pm) => ({
+    id: pm.id,
+    brand: pm.card?.brand ?? "unknown",
+    last4: pm.card?.last4 ?? "****",
+    exp_month: pm.card?.exp_month,
+    exp_year: pm.card?.exp_year,
+  }));
+
+  return NextResponse.json({ paymentMethods });
+}
+
+// POST — create a SetupIntent for saving a new payment method
+export async function POST() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("id, stripe_customer_id, full_name")
+    .eq("user_id", user.id)
+    .single();
+  if (!profile) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
+
+  let customerId = profile.stripe_customer_id;
+
+  // Create Stripe customer if one doesn't exist
+  if (!customerId) {
+    const customer = await stripe.customers.create({
+      email: user.email,
+      name: profile.full_name || undefined,
+      metadata: { profile_id: profile.id },
+    });
+    customerId = customer.id;
+    await supabase
+      .from("profiles")
+      .update({ stripe_customer_id: customerId })
+      .eq("id", profile.id);
+  }
+
+  try {
+    const setupIntent = await stripe.setupIntents.create({
+      customer: customerId,
+      automatic_payment_methods: { enabled: true },
+      payment_method_configuration: "pmc_1Uqig5IjTpLJ9lm6PDkLoHe7",
+    });
+
+    return NextResponse.json({ clientSecret: setupIntent.client_secret });
+  } catch (err) {
+    console.error("SetupIntent creation error:", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to create setup intent" },
+      { status: 500 }
+    );
+  }
+}
+
+// DELETE — remove a saved payment method
+export async function DELETE(req: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { paymentMethodId } = await req.json();
+  if (!paymentMethodId) {
+    return NextResponse.json({ error: "Missing paymentMethodId" }, { status: 400 });
+  }
+
+  // Verify the payment method belongs to this user
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("stripe_customer_id")
+    .eq("user_id", user.id)
+    .single();
+
+  if (!profile?.stripe_customer_id) {
+    return NextResponse.json({ error: "No customer found" }, { status: 404 });
+  }
+
+  const pm = await stripe.paymentMethods.retrieve(paymentMethodId);
+  if (pm.customer !== profile.stripe_customer_id) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  await stripe.paymentMethods.detach(paymentMethodId);
+  return NextResponse.json({ success: true });
+}

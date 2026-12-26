@@ -276,7 +276,7 @@ export default function LessonDetailPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Lesson Details</h1>
+        <h1 className="text-2xl font-bold">Lesson details</h1>
         <Badge
           className={statusColors[lesson.status as string] || ""}
           variant="secondary"

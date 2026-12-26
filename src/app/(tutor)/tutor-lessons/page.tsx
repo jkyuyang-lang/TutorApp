@@ -171,7 +171,7 @@ export default function TutorLessonsPage() {
 
   const lessons = useMemo(() => {
     if (filter === "upcoming") {
-      return [...upcomingLessons].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+      return [...upcomingLessons].sort((a, b) => b.starts_at.localeCompare(a.starts_at));
     }
     if (filter === "past") {
       return [...historyLessons].sort((a, b) => b.starts_at.localeCompare(a.starts_at));
@@ -182,7 +182,7 @@ export default function TutorLessonsPage() {
   const tabs = useMemo(() => [
     { key: "upcoming", label: "Upcoming", count: upcomingLessons.length },
     { key: "past", label: "History", count: historyLessons.length },
-    { key: "all", label: "All Lessons", count: allLessons.length },
+    { key: "all", label: "All lessons", count: allLessons.length },
   ], [upcomingLessons.length, historyLessons.length, allLessons.length]);
 
   function toggleAll() {
@@ -442,7 +442,7 @@ export default function TutorLessonsPage() {
               onClick={() => setFilter(t.key as Filter)}
               className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
                 filter === t.key
-                  ? "bg-primary/10 text-foreground font-medium"
+                  ? "text-foreground font-medium"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
               }`}
             >
@@ -468,7 +468,7 @@ export default function TutorLessonsPage() {
           rowKey={(l) => l.id}
           onRowClick={(l) => openDetail(l)}
           rowClassName={(l) => selected.has(l.id) ? "bg-yellow-50" : ""}
-          defaultSort={{ key: "date", direction: filter === "upcoming" ? "asc" : "desc" }}
+          defaultSort={{ key: "date", direction: "desc" }}
           emptyMessage={`No ${filter === "all" ? "" : filter === "past" ? "past " : "upcoming "}lessons found.`}
         />
       )}
@@ -544,11 +544,11 @@ export default function TutorLessonsPage() {
                     <span className="text-muted-foreground">Format</span>
                     <span className="font-medium capitalize">{detailLesson.format}</span>
                   </div>
-                  {meetingLink && (
-                    <div className="flex justify-between">
+                  {meetingLink && end > new Date() && (
+                    <div className="flex justify-between items-center">
                       <span className="text-muted-foreground">Meeting</span>
-                      <a href={meetingLink} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline-offset-2 hover:underline">
-                        {meetingLink.includes("meet.google") ? "Google Meet" : meetingLink.includes("zoom") ? "Zoom" : "Join Link"}
+                      <a href={meetingLink} target="_blank" rel="noopener noreferrer" className="rounded-lg border-2 border-gold-400 bg-gold-400/20 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gold-400/30">
+                        {meetingLink.includes("meet.google") ? "Join Google Meet ↗" : meetingLink.includes("zoom") ? "Join Zoom ↗" : "Join Meeting ↗"}
                       </a>
                     </div>
                   )}

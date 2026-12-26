@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import type { User } from "@supabase/supabase-js";
+import { roleColors } from "@/lib/status-colors";
 
 interface Profile {
   id: string;
@@ -46,7 +47,7 @@ const superadminLinks = [
   { href: "/messages", label: "Messages" },
   { href: "/inbox", label: "Inbox" },
   { href: "/admin/users", label: "Users" },
-  { href: "/admin/settings", label: "Admin Settings" },
+  { href: "/admin/settings", label: "Admin settings" },
 ];
 
 export function AppNav({ user, profile, transparent, transparentLight }: { user: User; profile: Profile | null; transparent?: boolean; transparentLight?: boolean }) {
@@ -311,12 +312,19 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
               </div>
               {(profile?.role === "tutor" || profile?.role === "superadmin") && (
                 <DropdownMenuItem onClick={() => router.push("/profile")}>
-                  Edit Profile
+                  <span className="flex items-center justify-between w-full">
+                    Profile
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${roleColors[profile.role] || ""}`}>
+                      {profile.role === "superadmin" ? "Super Admin" : "Tutor"}
+                    </span>
+                  </span>
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => router.push("/settings")}>
-                Settings
-              </DropdownMenuItem>
+              {profile?.role === "client" && (
+                <DropdownMenuItem onClick={() => router.push("/settings")}>
+                  Profile
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => router.push("/billing")}>
                 Billing
               </DropdownMenuItem>

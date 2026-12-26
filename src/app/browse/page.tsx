@@ -256,12 +256,12 @@ export default async function BrowsePage({
 
                     {/* Actions */}
                     <div className="flex flex-wrap gap-3 pt-4">
-                      <Button render={<Link href={`/book?tutor_id=${t.slug || t.tutorId}`} />}>
+                      <Button render={<Link href={`/book?tutor_id=${t.slug || t.tutorId}&subject_id=${subject.id}`} />}>
                         Book a lesson
                       </Button>
                       <Button
                         variant="outline"
-                        render={<Link href={`/tutor/${t.slug || t.tutorId}`} />}
+                        render={<Link href={`/tutor/${t.slug || t.tutorId}?subject=${subject.id}`} />}
                       >
                         View profile
                       </Button>

@@ -585,14 +585,14 @@ export default function AdminSettingsPage() {
     const s: { id: string; label: string }[] = [];
     if (policySettings) {
       s.push(
-        { id: "booking-rules", label: "Booking Rules" },
+        { id: "booking-rules", label: "Booking rules" },
         { id: "cancellation-policy", label: "Cancellation" },
       );
     }
     s.push(
-      { id: "refund-policy", label: "Refund Policy" },
-      { id: "meeting-platforms", label: "Meeting Platforms" },
-      { id: "subject-catalog", label: "Subject Catalog" },
+      { id: "refund-policy", label: "Refund policy" },
+      { id: "meeting-platforms", label: "Meeting platforms" },
+      { id: "subject-catalog", label: "Subject catalog" },
     );
     return s;
   }, [policySettings]);
@@ -605,7 +605,7 @@ export default function AdminSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Admin Settings</h1>
+      <h1 className="text-2xl font-bold">Admin settings</h1>
 
       <div className="flex gap-8">
         <SectionNav sections={sections} />
@@ -626,7 +626,7 @@ export default function AdminSettingsPage() {
             </div>
           )}
 
-          <CollapsibleCard id="booking-rules" title="Booking Rules" description="Control how clients book lessons. These settings apply to all tutors." defaultOpen>
+          <CollapsibleCard id="booking-rules" title="Booking rules" description="Control how clients book lessons. These settings apply to all tutors." defaultOpen>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
@@ -686,7 +686,7 @@ export default function AdminSettingsPage() {
 
           <CollapsibleCard
             id="cancellation-policy"
-            title="Cancellation Policy"
+            title="Cancellation policy"
             description="Displayed to clients at checkout. Applied automatically."
             defaultOpen
           >
@@ -768,7 +768,7 @@ export default function AdminSettingsPage() {
       )}
 
       {/* Refund Period */}
-      <CollapsibleCard id="refund-policy" title="Refund Policy" description="Set the minimum hours before a lesson that a student can cancel and receive a full refund.">
+      <CollapsibleCard id="refund-policy" title="Refund policy" description="Set the minimum hours before a lesson that a student can cancel and receive a full refund.">
         <CardContent>
           <form onSubmit={handleSave} className="space-y-4">
             {message && (
@@ -819,7 +819,7 @@ export default function AdminSettingsPage() {
       {/* Meeting Platforms */}
       <CollapsibleCard
         id="meeting-platforms"
-        title="Meeting Platforms"
+        title="Meeting platforms"
         description="Configure video meeting options for tutoring sessions. When a lesson is booked, a meeting link is automatically generated and sent to the tutor and student."
       >
         <CardContent className="space-y-6">
@@ -1036,7 +1036,7 @@ export default function AdminSettingsPage() {
       {/* Subject Catalog */}
       <CollapsibleCard
         id="subject-catalog"
-        title="Subject Catalog"
+        title="Subject catalog"
         description="Manage the subjects available for tutors to select. Drag to reorder categories and subjects."
         defaultOpen
       >

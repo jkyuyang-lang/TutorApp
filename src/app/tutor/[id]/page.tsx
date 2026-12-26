@@ -8,10 +8,13 @@ import { HowItWorks, type HowItWorksStep } from "@/components/how-it-works";
 
 export default async function TutorPublicProfilePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ subject?: string }>;
 }) {
   const { id } = await params;
+  const { subject: subjectParam } = await searchParams;
   const supabase = createServiceClient();
 
   // Support both UUID and slug
@@ -24,7 +27,7 @@ export default async function TutorPublicProfilePage({
       *,
       tutor_subjects(
         *,
-        subjects(name, category)
+        subjects(id, name, category)
       )
     `)
     .eq(column, id)
@@ -47,7 +50,7 @@ export default async function TutorPublicProfilePage({
     durations: number[];
     prices: Record<string, number>;
     active: boolean;
-    subjects: { name: string; category: string };
+    subjects: { id: string; name: string; category: string };
   }>)?.filter((ts) => ts.active) || [];
 
   const subjectsByCategory = subjects.reduce<Record<string, typeof subjects>>((acc, ts) => {
@@ -95,7 +98,8 @@ export default async function TutorPublicProfilePage({
     .split(" ")
     .map((n: string) => n[0])
     .join("");
-  const bookUrl = `/book?tutor_id=${tutor.slug || tutor.id}`;
+  const defaultSubjectId = subjectParam || (subjects.length === 1 ? subjects[0].subjects.id : null);
+  const bookUrl = `/book?tutor_id=${tutor.slug || tutor.id}${defaultSubjectId ? `&subject_id=${defaultSubjectId}` : ""}`;
 
   // Load editable content from site_content (edited on home page)
   const { data: siteContentRows } = await supabase
@@ -220,7 +224,9 @@ export default async function TutorPublicProfilePage({
                         <span className="w-28 shrink-0 text-sm font-medium text-gold-400 pt-0.5">{category}</span>
                         <div className="flex-1 flex flex-wrap gap-x-8 gap-y-1">
                           {catSubjects.map((ts) => (
-                            <span key={ts.id} className="text-sm text-white">{ts.subjects.name}</span>
+                            <Link key={ts.id} href={`${bookUrl}&subject_id=${ts.subjects.id}`} className="text-sm text-white hover:text-gold-400 transition-colors underline-offset-2 hover:underline">
+                              {ts.subjects.name}
+                            </Link>
                           ))}
                         </div>
                       </div>

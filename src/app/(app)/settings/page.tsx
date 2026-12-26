@@ -10,6 +10,7 @@ import { ManageLearners } from "@/components/manage-learners";
 import { ProfileForm } from "@/components/profile-form";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { SectionNav } from "@/components/section-nav";
+import { PaymentMethodCard } from "@/components/payment-method-card";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -45,8 +46,11 @@ export default function SettingsPage() {
   }, [router]);
 
   const sections = useMemo(() => {
-    const s = [{ id: "profile", label: "Profile" }];
-    if (role !== "tutor") s.push({ id: "learners", label: "Learners" });
+    const s = [{ id: "profile", label: "Personal info" }];
+    if (role === "client") {
+      s.push({ id: "learners", label: "Learners" });
+      s.push({ id: "payment-method", label: "Payment method" });
+    }
     s.push({ id: "password", label: "Password" });
     return s;
   }, [role]);
@@ -57,17 +61,20 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Settings</h1>
+      <h1 className="text-2xl font-bold">Profile</h1>
       <div className="flex gap-8">
         <SectionNav sections={sections} />
         <div className="flex-1 min-w-0 space-y-6">
           <ProfileForm profileId={profileId} sectionId="profile" />
-          {role !== "tutor" && (
+          {role === "client" && (
             <CollapsibleCard id="learners" title="Learners" description="Manage your learners.">
               <CardContent>
                 <ManageLearners profileId={profileId} />
               </CardContent>
             </CollapsibleCard>
+          )}
+          {role === "client" && (
+            <PaymentMethodCard sectionId="payment-method" />
           )}
           <ChangePasswordForm sectionId="password" />
         </div>

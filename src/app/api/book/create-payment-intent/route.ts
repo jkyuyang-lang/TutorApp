@@ -13,14 +13,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lesson_id } = await req.json();
+  const { lesson_id, save_payment_method } = await req.json();
   if (!lesson_id) {
     return NextResponse.json({ error: "Missing lesson_id" }, { status: 400 });
   }
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id")
+    .select("id, stripe_customer_id, full_name")
     .eq("user_id", user.id)
     .single();
 
@@ -89,6 +89,21 @@ export async function POST(req: NextRequest) {
       .eq("id", lesson.tutor_id)
       .single();
 
+    // Ensure Stripe customer exists if saving payment method
+    let customerId = profile.stripe_customer_id as string | null;
+    if (save_payment_method && !customerId) {
+      const customer = await stripe.customers.create({
+        email: user.email,
+        name: profile.full_name || undefined,
+        metadata: { profile_id: profile.id },
+      });
+      customerId = customer.id;
+      await adminClient
+        .from("profiles")
+        .update({ stripe_customer_id: customerId })
+        .eq("id", profile.id);
+    }
+
     const paymentIntentParams: Parameters<typeof stripe.paymentIntents.create>[0] = {
       amount: amountCents,
       currency: "usd",
@@ -105,6 +120,9 @@ export async function POST(req: NextRequest) {
       },
       receipt_email: user.email ?? undefined,
       automatic_payment_methods: { enabled: true },
+      payment_method_configuration: "pmc_1Uqig5IjTpLJ9lm6PDkLoHe7",
+      ...(customerId ? { customer: customerId } : {}),
+      ...(save_payment_method ? { setup_future_usage: "off_session" as const } : {}),
     };
 
     // If tutor has completed Stripe Connect onboarding, set up for later transfer

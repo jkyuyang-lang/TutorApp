@@ -50,6 +50,13 @@ function LoginForm() {
       return;
     }
 
+    // If we have an explicit redirect (e.g., from booking flow), go there immediately
+    // before any auth state change can trigger middleware redirects
+    if (redirect !== "/lessons") {
+      window.location.href = redirect;
+      return;
+    }
+
     // Check if user has a profile — if not, redirect to onboarding
     const { data: { user: currentUser } } = await supabase.auth.getUser();
     const { data: profile } = await supabase
@@ -64,17 +71,14 @@ function LoginForm() {
     } else if (profile.role === "tutor" || profile.role === "superadmin") {
       window.location.href = "/dashboard";
     } else {
-      window.location.href = redirect;
+      window.location.href = "/lessons";
     }
   }
 
   return (
     <Card>
       <CardHeader className="text-center">
-        <CardTitle>Welcome back</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Log in to your tutoring account.
-        </p>
+        <CardTitle>Log in to your tutoring account</CardTitle>
       </CardHeader>
 
       <CardContent className="space-y-4">
@@ -117,7 +121,7 @@ function LoginForm() {
               <Label htmlFor="password" required>Password</Label>
               <Link
                 href="/forgot-password"
-                className="text-sm text-muted-foreground hover:underline"
+                className="text-sm text-muted-foreground underline underline-offset-4 hover:text-blue-600"
               >
                 Forgot password?
               </Link>
@@ -138,7 +142,7 @@ function LoginForm() {
       <CardFooter className="justify-center">
         <p className="text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
-          <Link href="/signup" className="text-primary font-medium hover:underline">
+          <Link href={redirect !== "/lessons" ? `/signup?redirect=${encodeURIComponent(redirect)}` : "/signup"} className="font-medium underline underline-offset-4 hover:text-blue-600">
             Sign up
           </Link>
         </p>

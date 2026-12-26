@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { loadStripe } from "@stripe/stripe-js";
-import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
+import { Elements, CardNumberElement, CardExpiryElement, CardCvcElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -56,6 +56,7 @@ export default function BookingPage() {
 
   // Data
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [userEmail, setUserEmail] = useState<string>("");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [learners, setLearners] = useState<Learner[]>([]);
   const [tutorSubjects, setTutorSubjects] = useState<TutorSubject[]>([]);
@@ -86,12 +87,16 @@ export default function BookingPage() {
 
   // Payment state
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [paymentAmountCents, setPaymentAmountCents] = useState(0);
   const [isFreeLesson, setIsFreeLesson] = useState(false);
+  const [savePaymentMethod, setSavePaymentMethod] = useState(false);
 
   // Track whether we need to restore slots after tutorId loads
   const [pendingRestore, setPendingRestore] = useState<{ duration: number } | null>(null);
   // Track auth-dependent step to apply after login confirmed
   const [pendingStep, setPendingStep] = useState<Step | null>(null);
+  // Track whether booking state was restored from sessionStorage
+  const restoredFromSession = useRef(false);
 
   // Restore booking state from sessionStorage (survives auth redirects)
   useEffect(() => {
@@ -99,11 +104,13 @@ export default function BookingPage() {
       const saved = sessionStorage.getItem("bookingState");
       if (!saved) return;
       const state = JSON.parse(saved);
+      restoredFromSession.current = true;
       if (state.selectedSubject) setSelectedSubject(state.selectedSubject);
       if (state.selectedDuration) setSelectedDuration(state.selectedDuration);
       if (state.selectedSlot) setSelectedSlot(state.selectedSlot);
       if (state.selectedDate) setSelectedDate(state.selectedDate);
       if (state.focusNotes) setFocusNotes(state.focusNotes);
+      if (state.selectedLearner) setSelectedLearner(state.selectedLearner);
       // Only restore steps that don't require auth immediately;
       // auth-dependent steps (learner, review) are deferred to loadInitialData
       if (state.step === "subject" || state.step === "slot") {
@@ -117,9 +124,17 @@ export default function BookingPage() {
   }, []);
 
   // Reload slots once tutorId is available after restore
+  const restoredSlotRef = useRef<typeof selectedSlot>(null);
   useEffect(() => {
     if (tutorId && pendingRestore) {
-      loadSlotsForTutor(tutorId, pendingRestore.duration);
+      // Save the restored slot before loadSlotsForTutor clears it
+      restoredSlotRef.current = selectedSlot;
+      loadSlotsForTutor(tutorId, pendingRestore.duration).then(() => {
+        if (restoredSlotRef.current) {
+          setSelectedSlot(restoredSlotRef.current);
+          restoredSlotRef.current = null;
+        }
+      });
       setPendingRestore(null);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,6 +151,7 @@ export default function BookingPage() {
           selectedSlot,
           selectedDate,
           focusNotes,
+          selectedLearner,
           tutorId,
           step: "learner",
         })
@@ -174,7 +190,19 @@ export default function BookingPage() {
         .eq("tutor_id", tutor.id)
         .eq("active", true);
 
-      setTutorSubjects((subjects as TutorSubject[]) ?? []);
+      const tsList = (subjects as TutorSubject[]) ?? [];
+      setTutorSubjects(tsList);
+
+      // Auto-select subject (only if no saved booking state)
+      if (!restoredFromSession.current) {
+        const paramSubjectId = searchParams.get("subject_id");
+        if (paramSubjectId) {
+          const match = tsList.find((ts) => ts.subject_id === paramSubjectId);
+          if (match) setSelectedSubject(match.id);
+        } else if (tsList.length === 1) {
+          setSelectedSubject(tsList[0].id);
+        }
+      }
     }
 
     setLoading(false);
@@ -185,6 +213,7 @@ export default function BookingPage() {
     } = await supabase.auth.getUser();
 
     if (user && user.email_confirmed_at) {
+      setUserEmail(user.email || "");
       // Use server-side API to find or create profile (bypasses RLS issues)
       const profileRes = await fetch("/api/auth/ensure-profile", { method: "POST" });
       if (!profileRes.ok) {
@@ -196,8 +225,12 @@ export default function BookingPage() {
       setProfileId(profile_id);
       setIsAuthenticated(true);
       setLearners(learnersData ?? []);
-      if (learnersData?.length === 1) {
-        setSelectedLearner(learnersData[0].id);
+      if (learnersData?.length > 0) {
+        setSelectedLearner((prev) => {
+          // Keep restored selection if it matches a loaded learner
+          if (prev && learnersData.some((l: Learner) => l.id === prev)) return prev;
+          return learnersData[0].id;
+        });
       }
 
       // Apply deferred step now that auth is confirmed
@@ -323,7 +356,7 @@ export default function BookingPage() {
       initPayment();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, holdLessonId]);
+  }, [step, holdLessonId, savePaymentMethod]);
 
   // Create payment intent when entering review step
   async function initPayment() {
@@ -334,7 +367,7 @@ export default function BookingPage() {
       const res = await fetch("/api/book/create-payment-intent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lesson_id: holdLessonId }),
+        body: JSON.stringify({ lesson_id: holdLessonId, save_payment_method: savePaymentMethod }),
       });
 
       const data = await res.json();
@@ -347,6 +380,7 @@ export default function BookingPage() {
         setIsFreeLesson(true);
       } else {
         setClientSecret(data.clientSecret);
+        setPaymentAmountCents(data.amount || 0);
       }
     } catch {
       setError("Failed to connect to payment service. Please try again.");
@@ -664,7 +698,7 @@ export default function BookingPage() {
                   const bookUrl = paramTutorId ? `/book?tutor_id=${paramTutorId}` : "/book";
                   router.push(`/login?redirect=${encodeURIComponent(bookUrl)}`);
                 }}
-                className="text-primary hover:underline"
+                className="underline underline-offset-4 hover:text-blue-600"
               >
                 Log in
               </button>
@@ -854,13 +888,14 @@ export default function BookingPage() {
                 stripe={stripePromise}
                 options={{
                   clientSecret,
+                  ...(userEmail ? { defaultValues: { billingDetails: { email: userEmail } } } : {}),
                   appearance: {
                     theme: "stripe",
                     variables: {
                       colorPrimary: "oklch(0.10 0.02 225)",
                       colorBackground: "#ffffff",
                       colorText: "oklch(0.10 0.02 225)",
-                      colorTextPlaceholder: "oklch(0.30 0.025 220)",
+                      colorTextPlaceholder: "oklch(0.75 0.005 220)",
                       colorDanger: "oklch(0.62 0.19 18)",
                       fontFamily: '"Rubik", ui-sans-serif, system-ui, sans-serif',
                       fontSizeBase: "14px",
@@ -905,6 +940,11 @@ export default function BookingPage() {
               >
                 <CheckoutForm
                   lessonId={holdLessonId!}
+                  savePaymentMethod={savePaymentMethod}
+                  onSavePaymentMethodChange={(val) => {
+                    setSavePaymentMethod(val);
+                    setClientSecret(null);
+                  }}
                   onSuccess={(lessonId) => router.push(`/book/confirmation/${lessonId}`)}
                   onError={(msg) => setError(msg)}
                 />
@@ -936,10 +976,14 @@ export default function BookingPage() {
 
 function CheckoutForm({
   lessonId,
+  savePaymentMethod,
+  onSavePaymentMethodChange,
   onSuccess,
   onError,
 }: {
   lessonId: string;
+  savePaymentMethod: boolean;
+  onSavePaymentMethodChange: (val: boolean) => void;
   onSuccess: (lessonId: string) => void;
   onError: (msg: string) => void;
 }) {
@@ -968,7 +1012,6 @@ function CheckoutForm({
     }
 
     if (paymentIntent && paymentIntent.status === "succeeded") {
-      // Confirm the lesson on our backend
       const confirmRes = await fetch("/api/book/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -987,19 +1030,54 @@ function CheckoutForm({
 
       onSuccess(lessonId);
     } else {
-      // For payment methods that require redirect (3D Secure, etc.),
-      // the return_url handles the confirmation
       setProcessing(false);
     }
   }
 
+  const elementStyle = {
+    base: {
+      fontSize: "14px",
+      fontFamily: '"Rubik", ui-sans-serif, system-ui, sans-serif',
+      color: "#1a1a2e",
+      "::placeholder": { color: "#a0a0b0" },
+    },
+    invalid: { color: "#e53e3e" },
+  };
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <PaymentElement
-        options={{
-          layout: "tabs",
-        }}
-      />
+      <div className="space-y-3">
+        <div>
+          <label className="text-sm font-medium mb-1 block">Card number</label>
+          <div className="rounded-lg border border-input bg-white px-3 py-2.5">
+            <CardNumberElement options={{ style: elementStyle, showIcon: true }} />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-sm font-medium mb-1 block">Expiration date</label>
+            <div className="rounded-lg border border-input bg-white px-3 py-2.5">
+              <CardExpiryElement options={{ style: elementStyle }} />
+            </div>
+          </div>
+          <div>
+            <label className="text-sm font-medium mb-1 block">Security code</label>
+            <div className="rounded-lg border border-input bg-white px-3 py-2.5">
+              <CardCvcElement options={{ style: elementStyle }} />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <label className="flex items-center gap-2 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          checked={savePaymentMethod}
+          onChange={(e) => onSavePaymentMethodChange(e.target.checked)}
+          className="size-4 rounded border-input accent-primary cursor-pointer"
+        />
+        <span className="text-muted-foreground">Save payment method for future bookings</span>
+      </label>
       <Button
         type="submit"
         disabled={!stripe || processing}

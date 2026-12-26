@@ -58,6 +58,17 @@ export async function updateSession(request: NextRequest) {
 
   // Redirect verified users away from auth pages (only if they have a profile)
   if (user && isEmailVerified && (path === "/login" || path === "/signup")) {
+    // If there's a redirect param, honor it (e.g., booking flow returning after auth)
+    const redirectParam = request.nextUrl.searchParams.get("redirect");
+    if (redirectParam) {
+      const url = request.nextUrl.clone();
+      url.pathname = redirectParam.split("?")[0];
+      // Preserve query params from the redirect URL
+      const redirectUrl = new URL(redirectParam, request.nextUrl.origin);
+      url.search = redirectUrl.search;
+      return NextResponse.redirect(url);
+    }
+
     const { data: profile } = await supabase
       .from("profiles")
       .select("id, role")

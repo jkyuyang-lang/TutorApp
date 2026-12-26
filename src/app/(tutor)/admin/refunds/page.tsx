@@ -266,7 +266,7 @@ export default function AdminRefundsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Payments & Refunds</h1>
+      <h1 className="text-2xl font-bold">Payments & refunds</h1>
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3">

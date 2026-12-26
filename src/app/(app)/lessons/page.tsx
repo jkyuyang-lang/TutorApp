@@ -155,7 +155,7 @@ export default function LessonsPage() {
 
   const displayedLessons = useMemo(() => {
     if (activeTab === "upcoming") {
-      return [...upcomingLessons].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+      return [...upcomingLessons].sort((a, b) => b.starts_at.localeCompare(a.starts_at));
     }
     if (activeTab === "history") {
       return [...historyLessons].sort((a, b) => b.starts_at.localeCompare(a.starts_at));
@@ -167,7 +167,7 @@ export default function LessonsPage() {
   const tabs = useMemo(() => [
     { key: "upcoming", label: "Upcoming", count: upcomingLessons.length },
     { key: "history", label: "History", count: historyLessons.length },
-    { key: "all", label: "All Lessons", count: lessons.length },
+    { key: "all", label: "All lessons", count: lessons.length },
   ], [upcomingLessons.length, historyLessons.length, lessons.length]);
 
   const columns: Column<Lesson>[] = useMemo(() => [
@@ -261,7 +261,7 @@ export default function LessonsPage() {
               onClick={() => setActiveTab(t.key)}
               className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
                 activeTab === t.key
-                  ? "bg-primary/10 text-foreground font-medium"
+                  ? "text-foreground font-medium"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
               }`}
             >
@@ -306,7 +306,7 @@ export default function LessonsPage() {
           data={displayedLessons}
           rowKey={(l) => l.id}
           onRowClick={(l) => setDetailLessonId(l.id)}
-          defaultSort={{ key: "date", direction: activeTab === "upcoming" ? "asc" : "desc" }}
+          defaultSort={{ key: "date", direction: "desc" }}
           emptyMessage="No lessons found."
         />
       )}

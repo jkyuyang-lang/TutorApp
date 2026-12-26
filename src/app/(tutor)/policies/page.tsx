@@ -93,7 +93,7 @@ export default function PoliciesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Policies & Booking Rules</h1>
+        <h1 className="text-2xl font-bold">Policies & booking rules</h1>
         <p className="text-sm text-muted-foreground">These settings apply to all tutors.</p>
       </div>
 
@@ -110,7 +110,7 @@ export default function PoliciesPage() {
       )}
 
       {/* Booking rules */}
-      <CollapsibleCard title="Booking Rules" description="Control how clients book lessons." defaultOpen>
+      <CollapsibleCard title="Booking rules" description="Control how clients book lessons." defaultOpen>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
@@ -170,7 +170,7 @@ export default function PoliciesPage() {
 
       {/* Cancellation policy */}
       <CollapsibleCard
-        title="Cancellation Policy"
+        title="Cancellation policy"
         description="Displayed to clients at checkout. Applied automatically."
         defaultOpen
       >

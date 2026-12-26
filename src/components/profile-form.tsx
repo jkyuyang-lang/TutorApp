@@ -83,7 +83,7 @@ export function ProfileForm({ profileId, email: emailProp, onSaved, sectionId }:
   }
 
   return (
-    <CollapsibleCard id={sectionId} title="Profile" description="Update personal information.">
+    <CollapsibleCard id={sectionId} title="Personal info" description="Update personal information.">
       <CardContent className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">

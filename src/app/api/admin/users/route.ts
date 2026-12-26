@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
 
   let query = supabase
     .from("profiles")
-    .select("id, user_id, role, full_name, phone, time_zone, created_at, updated_at", { count: "exact" });
+    .select("id, user_id, role, full_name, phone, time_zone, status, created_at, updated_at", { count: "exact" });
 
   if (role) {
     query = query.eq("role", role);
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
     query = query.or(`full_name.ilike.%${search}%,phone.ilike.%${search}%`);
   }
 
-  const validSorts = ["full_name", "role", "created_at", "updated_at"];
+  const validSorts = ["full_name", "role", "status", "created_at", "updated_at"];
   const sortCol = validSorts.includes(sortBy) ? sortBy : "created_at";
   query = query.order(sortCol, { ascending: order });
   query = query.range(offset, offset + limit - 1);
@@ -86,7 +86,49 @@ export async function GET(req: NextRequest) {
     clv_cents: lessonStats[p.id]?.clv_cents ?? 0,
   }));
 
-  return NextResponse.json({ users, total: count || 0, page, limit });
+  // Fetch auth users without profiles (pending OTP verification)
+  // Only include when not filtering by a specific role (or filtering by "client")
+  let pendingUsers: typeof users = [];
+  if (!role || role === "client") {
+    const profileUserIds = new Set((profiles || []).map((p) => p.user_id));
+    // Get all profile user_ids to find orphans
+    const { data: allProfiles } = await supabase
+      .from("profiles")
+      .select("user_id");
+    const allProfileUserIds = new Set((allProfiles || []).map((p) => p.user_id));
+
+    const { data: authListData } = await supabase.auth.admin.listUsers({ perPage: 1000 });
+    const authUsers = authListData?.users || [];
+
+    for (const au of authUsers) {
+      if (allProfileUserIds.has(au.id)) continue; // has a profile already
+      if (!au.email) continue;
+
+      // Apply search filter
+      const name = au.user_metadata?.full_name || "";
+      if (search && !name.toLowerCase().includes(search.toLowerCase()) && !au.email.toLowerCase().includes(search.toLowerCase())) {
+        continue;
+      }
+
+      pendingUsers.push({
+        id: `pending_${au.id}`,
+        user_id: au.id,
+        role: "client",
+        full_name: name || "New User",
+        email: au.email,
+        phone: au.user_metadata?.phone || null,
+        time_zone: "",
+        status: au.email_confirmed_at ? "active" : "pending",
+        created_at: au.created_at,
+        updated_at: au.updated_at || au.created_at,
+        lesson_count: 0,
+        clv_cents: 0,
+      });
+    }
+  }
+
+  const allUsers = [...users, ...pendingUsers];
+  return NextResponse.json({ users: allUsers, total: (count || 0) + pendingUsers.length, page, limit });
 }
 
 // POST /api/admin/users — create a new user
@@ -211,7 +253,7 @@ export async function PUT(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const body = await req.json();
-  const { profile_id, full_name, role, phone, time_zone, password } = body;
+  const { profile_id, full_name, role, phone, time_zone, password, status: userStatus } = body;
 
   if (!profile_id) {
     return NextResponse.json({ error: "profile_id required" }, { status: 400 });
@@ -236,6 +278,9 @@ export async function PUT(req: NextRequest) {
   if (role) updates.role = role;
   if (phone !== undefined) updates.phone = phone || null;
   if (time_zone) updates.time_zone = time_zone;
+  if (userStatus && ["active", "inactive", "suspended"].includes(userStatus)) {
+    updates.status = userStatus;
+  }
 
   if (Object.keys(updates).length > 0) {
     const { error } = await supabase
@@ -282,13 +327,25 @@ export async function DELETE(req: NextRequest) {
   const auth = await requireSuperadmin();
   if (!auth) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const { profile_id } = await req.json();
+  const { profile_id, user_id: directUserId } = await req.json();
 
-  if (!profile_id) {
-    return NextResponse.json({ error: "profile_id required" }, { status: 400 });
+  if (!profile_id && !directUserId) {
+    return NextResponse.json({ error: "profile_id or user_id required" }, { status: 400 });
   }
 
   const supabase = createServiceClient();
+
+  if (directUserId) {
+    // Delete a pending user (no profile yet) — just remove the auth user
+    if (directUserId === auth.user.id) {
+      return NextResponse.json({ error: "Cannot delete your own account" }, { status: 400 });
+    }
+    const { error } = await supabase.auth.admin.deleteUser(directUserId);
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ success: true });
+  }
 
   // Get user_id
   const { data: profile } = await supabase

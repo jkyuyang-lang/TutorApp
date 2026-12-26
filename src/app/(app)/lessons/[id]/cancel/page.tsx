@@ -139,7 +139,7 @@ export default function CancelLessonPage() {
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
-      <h1 className="text-2xl font-bold">Cancel Lesson</h1>
+      <h1 className="text-2xl font-bold">Cancel lesson</h1>
 
       {error && (
         <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">

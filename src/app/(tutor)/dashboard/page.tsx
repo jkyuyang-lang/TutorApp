@@ -1123,14 +1123,14 @@ export default function TutorDashboardPage() {
           onClick={() => loadList("inquiries")}
         />
         <DashCard
-          title="Notes Due"
+          title="Notes due"
           value={notesDueCount}
           label="unpublished"
           active={activeView === "notes"}
           onClick={() => loadList("notes")}
         />
         <DashCard
-          title="This Month"
+          title="This month"
           value={`$${(monthEarnings / 100).toFixed(0)}`}
           label="earned"
           active={activeView === "earnings"}
@@ -1139,7 +1139,7 @@ export default function TutorDashboardPage() {
         {userRole === "superadmin" && (
           <Link href="/admin/tutor-applications">
             <DashCard
-              title="Tutor Apps"
+              title="Tutor apps"
               value={tutorAppsCount}
               label="pending"
               active={false}
@@ -1208,7 +1208,7 @@ export default function TutorDashboardPage() {
                         onClick={() => setStatusFilter(t.key)}
                         className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
                           statusFilter === t.key
-                            ? "bg-primary/10 text-foreground font-medium"
+                            ? "text-foreground font-medium"
                             : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                         }`}
                       >
@@ -1236,7 +1236,7 @@ export default function TutorDashboardPage() {
                     onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, activeView)}
                     rowClassName={(row) => selectedLessons.has(row.id) ? "bg-yellow-50" : ""}
                     emptyMessage="No lessons found."
-                    defaultSort={{ key: "date", direction: "asc" }}
+                    defaultSort={{ key: "date", direction: "desc" }}
                   />
                 )}
                 </div>
@@ -1262,9 +1262,9 @@ export default function TutorDashboardPage() {
                 {/* Left sidebar earnings filter */}
                 <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
                   {[
-                    { key: "month", label: "This Month", count: earningsFilter === "month" ? payments.length : undefined },
-                    { key: "year", label: "This Year", count: earningsFilter === "year" ? payments.length : undefined },
-                    { key: "custom", label: "Custom Range", count: earningsFilter === "custom" ? payments.length : undefined },
+                    { key: "month", label: "This month", count: earningsFilter === "month" ? payments.length : undefined },
+                    { key: "year", label: "This year", count: earningsFilter === "year" ? payments.length : undefined },
+                    { key: "custom", label: "Custom range", count: earningsFilter === "custom" ? payments.length : undefined },
                   ].map((t) => (
                     <button
                       key={t.key}
@@ -1278,7 +1278,7 @@ export default function TutorDashboardPage() {
                       }}
                       className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
                         earningsFilter === t.key
-                          ? "bg-primary/10 text-foreground font-medium"
+                          ? "text-foreground font-medium"
                           : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                       }`}
                     >
@@ -1455,24 +1455,28 @@ export default function TutorDashboardPage() {
                             </div>
                           );
                         })() : null}
-                        {((editItem.meeting_link as string) || (editItem.tutors as Lesson["tutors"])?.meeting_link) && (() => {
+                        {((editItem.meeting_link as string) || (editItem.tutors as Lesson["tutors"])?.meeting_link) && new Date(editItem.ends_at) > new Date() && (() => {
                           const link = (editItem.meeting_link as string) || (editItem.tutors as Lesson["tutors"])?.meeting_link;
                           return (
-                            <div className="flex justify-between items-center text-sm">
-                              <span className="text-muted-foreground">Meeting</span>
-                              <a
-                                href={link!}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="rounded-lg border-2 border-gold-400 bg-gold-400/20 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gold-400/30"
-                              >
-                                {link!.includes("meet.google")
-                                  ? "Join Google Meet ↗"
-                                  : link!.includes("zoom")
-                                    ? "Join Zoom ↗"
-                                    : "Join Meeting ↗"}
-                              </a>
-                            </div>
+                            <>
+                              <div className="text-sm">
+                                <span className="text-muted-foreground">Meeting</span>
+                              </div>
+                              <div>
+                                <a
+                                  href={link!}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="rounded-lg border-2 border-gold-400 bg-gold-400/20 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gold-400/30"
+                                >
+                                  {link!.includes("meet.google")
+                                    ? "Join Google Meet ↗"
+                                    : link!.includes("zoom")
+                                      ? "Join Zoom ↗"
+                                      : "Join Meeting ↗"}
+                                </a>
+                              </div>
+                            </>
                           );
                         })()}
                       </div>
@@ -1881,8 +1885,8 @@ function LessonCalendar({ lessons, onSelect }: { lessons: Lesson[]; onSelect: (l
     { label: "Pending", color: "bg-yellow-500" },
     { label: "Completed", color: "bg-blue-500" },
     { label: "Canceled", color: "bg-red-400" },
-    { label: "Late Cancel", color: "bg-orange-400" },
-    { label: "No Show", color: "bg-gray-400" },
+    { label: "Late cancel", color: "bg-orange-400" },
+    { label: "No show", color: "bg-gray-400" },
   ];
 
   return (

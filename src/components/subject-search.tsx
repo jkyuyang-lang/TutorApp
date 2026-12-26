@@ -91,7 +91,7 @@ export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "h
               type="text"
               value={query}
               onChange={(e) => handleInputChange(e.target.value)}
-              onFocus={() => setOpen(true)}
+              onFocus={() => { if (selected) { setQuery(""); setSelected(null); } setOpen(true); }}
               placeholder="Search for a subject..."
               className={inputClass}
             />

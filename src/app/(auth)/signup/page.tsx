@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -19,8 +19,16 @@ import {
 } from "@/components/ui/card";
 
 export default function SignUpPage() {
+  return (
+    <Suspense>
+      <SignUpForm />
+    </Suspense>
+  );
+}
+
+function SignUpForm() {
   const router = useRouter();
-  const searchParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+  const searchParams = useSearchParams();
   const redirectTo = searchParams.get("redirect") || "";
 
   const [email, setEmail] = useState("");
@@ -167,7 +175,7 @@ export default function SignUpPage() {
             <button
               type="button"
               onClick={handleResendCode}
-              className="text-primary font-medium hover:underline"
+              className="font-medium underline underline-offset-4 hover:text-blue-600"
             >
               Resend
             </button>
@@ -187,7 +195,7 @@ export default function SignUpPage() {
         </CardTitle>
         <p className="text-sm text-muted-foreground">
           Already have an account?{" "}
-          <Link href="/login" className="text-primary font-medium hover:underline">
+          <Link href={redirectTo ? `/login?redirect=${encodeURIComponent(redirectTo)}` : "/login"} className="font-medium underline underline-offset-4 hover:text-blue-600">
             Log in
           </Link>
         </p>
@@ -278,7 +286,7 @@ export default function SignUpPage() {
       <CardFooter className="justify-center">
         <p className="text-sm text-muted-foreground">
           Interested in becoming a tutor?{" "}
-          <Link href="/apply" className="text-primary font-medium hover:underline">
+          <Link href="/apply" className="font-medium underline underline-offset-4 hover:text-blue-600">
             Apply today
           </Link>
         </p>

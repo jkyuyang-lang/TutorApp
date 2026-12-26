@@ -137,7 +137,7 @@ export default function InboxPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Inbox & Inquiries</h1>
+      <h1 className="text-2xl font-bold">Inbox & inquiries</h1>
 
       <div className="flex gap-8">
         {/* Left sidebar filter nav */}
@@ -149,7 +149,7 @@ export default function InboxPage() {
               onClick={() => setActiveTab(t.key)}
               className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
                 activeTab === t.key
-                  ? "bg-primary/10 text-foreground font-medium"
+                  ? "text-foreground font-medium"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
               }`}
             >
@@ -167,12 +167,16 @@ export default function InboxPage() {
 
         <div className="flex-1 min-w-0 space-y-6">
       {displayList.length === 0 ? (
-        <EmptyState
-          message={activeTab === "active"
-            ? "No active inquiries. They'll appear here when visitors submit the contact form."
-            : "No archived inquiries."
-          }
-        />
+        <Card>
+          <CardContent className="py-6">
+            <EmptyState
+              message={activeTab === "active"
+                ? "No active inquiries. They'll appear here when visitors submit the contact form."
+                : "No archived inquiries."
+              }
+            />
+          </CardContent>
+        </Card>
       ) : (
         <div className="space-y-3">
           {displayList.map((inq) => (
