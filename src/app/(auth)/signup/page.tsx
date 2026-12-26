@@ -29,7 +29,7 @@ export default function SignUpPage() {
 function SignUpForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get("redirect") || "";
+  const redirectTo = searchParams.get("redirect") || (typeof window !== "undefined" && sessionStorage.getItem("authRedirect")) || "";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

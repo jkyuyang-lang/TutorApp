@@ -678,7 +678,8 @@ export default function BookingPage() {
                   saveBookingState();
                   const paramTutorId = searchParams.get("tutor_id");
                   const bookUrl = paramTutorId ? `/book?tutor_id=${paramTutorId}` : "/book";
-                  router.push(`/signup?redirect=${encodeURIComponent(bookUrl)}`);
+                  sessionStorage.setItem("authRedirect", bookUrl);
+                  window.location.href = `/signup?redirect=${encodeURIComponent(bookUrl)}`;
                 }}
                 disabled={!selectedSlot}
                 size="md" className="flex-1"
@@ -696,7 +697,8 @@ export default function BookingPage() {
                   saveBookingState();
                   const paramTutorId = searchParams.get("tutor_id");
                   const bookUrl = paramTutorId ? `/book?tutor_id=${paramTutorId}` : "/book";
-                  router.push(`/login?redirect=${encodeURIComponent(bookUrl)}`);
+                  sessionStorage.setItem("authRedirect", bookUrl);
+                  window.location.href = `/login?redirect=${encodeURIComponent(bookUrl)}`;
                 }}
                 className="underline underline-offset-4 hover:text-blue-600"
               >

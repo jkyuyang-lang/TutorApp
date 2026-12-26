@@ -27,7 +27,7 @@ export default function LoginPage() {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get("redirect") || "/lessons";
+  const redirect = searchParams.get("redirect") || (typeof window !== "undefined" && sessionStorage.getItem("authRedirect")) || "/lessons";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +53,7 @@ function LoginForm() {
     // If we have an explicit redirect (e.g., from booking flow), go there immediately
     // before any auth state change can trigger middleware redirects
     if (redirect !== "/lessons") {
+      try { sessionStorage.removeItem("authRedirect"); } catch {}
       window.location.href = redirect;
       return;
     }
