@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { formatPhone } from "@/lib/phone";
 import { Button } from "@/components/ui/button";
@@ -49,12 +49,25 @@ export function ProfileForm({ profileId, email: emailProp, onSaved, sectionId }:
       setLastName(parts.slice(1).join(" "));
       setPhone(data.phone ?? "");
       setTimeZone(data.time_zone ?? "");
+      // Mark loaded timezone so auto-save can detect changes
+      setTimeout(() => { loadedTimeZone.current = data.time_zone ?? ""; }, 0);
     }
   }, [profileId, emailProp]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  // Auto-save timezone when it changes (e.g., from auto-detect)
+  const loadedTimeZone = useRef<string | null>(null);
+  useEffect(() => {
+    if (loadedTimeZone.current === null) return; // skip until initial load completes
+    if (timeZone && timeZone !== loadedTimeZone.current) {
+      loadedTimeZone.current = timeZone;
+      const supabase = createClient();
+      supabase.from("profiles").update({ time_zone: timeZone }).eq("id", profileId).then(() => {});
+    }
+  }, [timeZone, profileId]);
 
   async function handleSave() {
     setSaving(true);
