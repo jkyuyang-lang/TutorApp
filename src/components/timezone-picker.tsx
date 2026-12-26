@@ -177,12 +177,11 @@ export function TimeZonePicker({ value, onChange, id, showAutoDetect = true }: T
           </span>
         </label>
       )}
-      <button
+      {!autoDetect && <button
         ref={triggerRef}
         type="button"
-        onClick={() => { if (!autoDetect) { setOpen(!open); setSearch(""); } }}
-        disabled={autoDetect}
-        className={`flex h-8 w-full items-center justify-between rounded-lg border border-input bg-white px-2.5 py-2 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 ${autoDetect ? "opacity-50 cursor-not-allowed" : ""}`}
+        onClick={() => { setOpen(!open); setSearch(""); }}
+        className="flex h-8 w-full items-center justify-between rounded-lg border border-input bg-white px-2.5 py-2 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <span className={`truncate ${!value ? "text-muted-foreground" : ""}`}>{value ? displayLabel : "Select time zone"}</span>
         <svg
@@ -199,7 +198,7 @@ export function TimeZonePicker({ value, onChange, id, showAutoDetect = true }: T
         >
           <path d="m6 9 6 6 6-6" />
         </svg>
-      </button>
+      </button>}
 
       {open && createPortal(
         <>
