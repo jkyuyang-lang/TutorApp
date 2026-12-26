@@ -91,7 +91,7 @@ export default function BookingPage() {
   const [isFreeLesson, setIsFreeLesson] = useState(false);
   const [savePaymentMethod, setSavePaymentMethod] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"card" | "zelle" | "venmo" | "paypal">("card");
-  const [tutorPaymentInfo, setTutorPaymentInfo] = useState<Record<string, string>>({});
+  const [platformPaymentInfo, setPlatformPaymentInfo] = useState<Record<string, string>>({});
 
   // Track whether we need to restore slots after tutorId loads
   const [pendingRestore, setPendingRestore] = useState<{ duration: number } | null>(null);
@@ -166,7 +166,7 @@ export default function BookingPage() {
 
     // Use tutor_id from query params (UUID or slug), or fall back to first tutor
     const paramTutorId = searchParams.get("tutor_id");
-    let tutorQuery = supabase.from("tutors").select("id, payment_info");
+    let tutorQuery = supabase.from("tutors").select("id");
     if (paramTutorId) {
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paramTutorId);
       tutorQuery = tutorQuery.eq(isUUID ? "id" : "slug", paramTutorId);
@@ -177,9 +177,6 @@ export default function BookingPage() {
 
     if (tutor) {
       setTutorId(tutor.id);
-      if (tutor.payment_info && typeof tutor.payment_info === "object") {
-        setTutorPaymentInfo(tutor.payment_info as Record<string, string>);
-      }
 
       // Fetch tutor name when a specific tutor is selected
       if (paramTutorId) {
@@ -209,6 +206,23 @@ export default function BookingPage() {
         }
       }
     }
+
+    // Load platform payment methods (Zelle/Venmo/PayPal)
+    supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "payment_methods")
+      .single()
+      .then(({ data: pmData }) => {
+        if (pmData?.value && typeof pmData.value === "object") {
+          const info: Record<string, string> = {};
+          const v = pmData.value as Record<string, string>;
+          if (v.zelle) info.zelle = v.zelle;
+          if (v.venmo) info.venmo = v.venmo;
+          if (v.paypal) info.paypal = v.paypal;
+          setPlatformPaymentInfo(info);
+        }
+      });
 
     setLoading(false);
 
@@ -911,7 +925,7 @@ export default function BookingPage() {
             </p>
 
             {/* Payment method selector */}
-            {!isFreeLesson && (tutorPaymentInfo.zelle || tutorPaymentInfo.venmo || tutorPaymentInfo.paypal) && (
+            {!isFreeLesson && (platformPaymentInfo.zelle || platformPaymentInfo.venmo || platformPaymentInfo.paypal) && (
               <div className="space-y-2">
                 <p className="text-sm font-medium">Payment method</p>
                 <div className="flex flex-wrap gap-2">
@@ -926,7 +940,7 @@ export default function BookingPage() {
                   >
                     Card
                   </button>
-                  {tutorPaymentInfo.zelle && (
+                  {platformPaymentInfo.zelle && (
                     <button
                       type="button"
                       onClick={() => setPaymentMethod("zelle")}
@@ -939,7 +953,7 @@ export default function BookingPage() {
                       Zelle
                     </button>
                   )}
-                  {tutorPaymentInfo.venmo && (
+                  {platformPaymentInfo.venmo && (
                     <button
                       type="button"
                       onClick={() => setPaymentMethod("venmo")}
@@ -952,7 +966,7 @@ export default function BookingPage() {
                       Venmo
                     </button>
                   )}
-                  {tutorPaymentInfo.paypal && (
+                  {platformPaymentInfo.paypal && (
                     <button
                       type="button"
                       onClick={() => setPaymentMethod("paypal")}
@@ -1057,7 +1071,7 @@ export default function BookingPage() {
                       {paymentMethod === "zelle" ? "Zelle recipient" : paymentMethod === "venmo" ? "Venmo username" : "PayPal address"}
                     </p>
                     <p className="text-sm font-medium select-all">
-                      {tutorPaymentInfo[paymentMethod]}
+                      {platformPaymentInfo[paymentMethod]}
                     </p>
                   </div>
                   <p className="text-xs text-muted-foreground">

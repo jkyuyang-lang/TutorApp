@@ -194,6 +194,11 @@ export default function AdminSettingsPage() {
   const [policySaving, setPolicySaving] = useState(false);
   const [policyMessage, setPolicyMessage] = useState<string | null>(null);
 
+  // Payment methods state (Zelle / Venmo / PayPal)
+  const [pmForm, setPmForm] = useState({ zelle: "", venmo: "", paypal: "" });
+  const [pmSaving, setPmSaving] = useState(false);
+  const [pmMessage, setPmMessage] = useState<string | null>(null);
+
   // Meeting platforms state
   const [meetingPlatforms, setMeetingPlatforms] = useState<string[]>([]);
   const [googleMeetEmail, setGoogleMeetEmail] = useState<string | null>(null);
@@ -268,6 +273,8 @@ export default function AdminSettingsPage() {
         setZoomConfigured(!!data.zoom_api_configured);
         const gmCreds = data.settings.google_meet_credentials as { email?: string } | null;
         setGoogleMeetEmail(gmCreds?.email ?? null);
+        const pm = data.settings.payment_methods as Record<string, string> | null;
+        if (pm) setPmForm({ zelle: pm.zelle || "", venmo: pm.venmo || "", paypal: pm.paypal || "" });
       }
       const policyData = await policiesRes.json();
       if (policiesRes.ok && policyData.policies) {
@@ -591,6 +598,7 @@ export default function AdminSettingsPage() {
     }
     s.push(
       { id: "refund-policy", label: "Refund policy" },
+      { id: "payment-methods", label: "Payment methods" },
       { id: "meeting-platforms", label: "Meeting platforms" },
       { id: "subject-catalog", label: "Subject catalog" },
     );
@@ -813,6 +821,69 @@ export default function AdminSettingsPage() {
               </Button>
             </div>
           </form>
+        </CardContent>
+      </CollapsibleCard>
+
+      {/* Payment Methods (Zelle / Venmo / PayPal) */}
+      <CollapsibleCard
+        id="payment-methods"
+        title="Payment methods"
+        description="Accept Zelle, Venmo, or PayPal payments. Clients will see these options at checkout alongside card payment. Leave blank to hide an option."
+      >
+        <CardContent className="space-y-4">
+          <div className="space-y-3">
+            <div>
+              <Label className="text-xs">Zelle (email or phone)</Label>
+              <Input
+                value={pmForm.zelle}
+                onChange={(e) => setPmForm((f) => ({ ...f, zelle: e.target.value }))}
+                placeholder="e.g. payments@tutoringhive.com"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">Venmo username</Label>
+              <Input
+                value={pmForm.venmo}
+                onChange={(e) => setPmForm((f) => ({ ...f, venmo: e.target.value }))}
+                placeholder="e.g. @TutoringHive"
+              />
+            </div>
+            <div>
+              <Label className="text-xs">PayPal (email or PayPal.me link)</Label>
+              <Input
+                value={pmForm.paypal}
+                onChange={(e) => setPmForm((f) => ({ ...f, paypal: e.target.value }))}
+                placeholder="e.g. payments@tutoringhive.com"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-between">
+            {pmMessage && <p className="text-sm text-green-600">{pmMessage}</p>}
+            <div className="flex justify-end flex-1">
+              <Button
+                size="sm"
+                disabled={pmSaving}
+                onClick={async () => {
+                  setPmSaving(true);
+                  setPmMessage(null);
+                  const info: Record<string, string> = {};
+                  if (pmForm.zelle.trim()) info.zelle = pmForm.zelle.trim();
+                  if (pmForm.venmo.trim()) info.venmo = pmForm.venmo.trim();
+                  if (pmForm.paypal.trim()) info.paypal = pmForm.paypal.trim();
+                  await fetch("/api/admin/settings", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ key: "payment_methods", value: info }),
+                  });
+                  setPmSaving(false);
+                  setPmMessage("Saved!");
+                  setTimeout(() => setPmMessage(null), 2000);
+                }}
+              >
+                {pmSaving ? "Saving..." : "Save"}
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </CollapsibleCard>
 
