@@ -96,14 +96,21 @@ export function TimeZonePicker({ value, onChange, id, showAutoDetect = true }: T
   const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
 
   const browserTz = useMemo(() => getBrowserTimeZone(), []);
-  const [autoDetect, setAutoDetect] = useState(showAutoDetect && !!browserTz);
+  // Auto-detect is on by default only if value is empty or matches browser timezone
+  const [autoDetect, setAutoDetect] = useState(() => {
+    if (!showAutoDetect || !browserTz) return false;
+    // If no value yet (empty), default to auto-detect on
+    if (!value) return true;
+    // If saved value matches browser timezone, keep auto-detect on
+    return value === browserTz;
+  });
   const initializedRef = useRef(false);
 
-  // On mount, if auto-detect is on, set the value to the browser timezone
+  // On mount, if auto-detect is on and value is empty, set to browser timezone
   useEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
-    if (showAutoDetect && browserTz && autoDetect && value !== browserTz) {
+    if (showAutoDetect && browserTz && autoDetect && !value) {
       onChange(browserTz);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
