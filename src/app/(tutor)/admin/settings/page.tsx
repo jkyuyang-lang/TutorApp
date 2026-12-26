@@ -740,14 +740,17 @@ export default function AdminSettingsPage() {
             description="Displayed to clients at checkout. Applied automatically."
             defaultOpen
           >
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-3 gap-4">
-                <div className="space-y-2">
-                  <Label required>Full refund if canceled before (hours)</Label>
+            <CardContent className="space-y-6">
+              {/* Full refund */}
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Full refund</p>
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Cancel</span>
                   <Input
                     type="number"
                     min="0"
                     required
+                    className="w-20"
                     value={policySettings.cancellation_policy.full_refund_hours}
                     onChange={(e) =>
                       setPolicySettings({
@@ -759,14 +762,21 @@ export default function AdminSettingsPage() {
                       })
                     }
                   />
+                  <span className="text-muted-foreground">hours or more before the lesson = 100% refund</span>
                 </div>
-                <div className="space-y-2">
-                  <Label required>Partial refund % (under cutoff)</Label>
+              </div>
+
+              {/* Partial refund */}
+              <div className="space-y-2">
+                <p className="text-sm font-medium">Partial refund</p>
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Cancel under {policySettings.cancellation_policy.full_refund_hours}h before =</span>
                   <Input
                     type="number"
                     min="0"
                     max="100"
                     required
+                    className="w-20"
                     value={policySettings.cancellation_policy.partial_refund_pct}
                     onChange={(e) =>
                       setPolicySettings({
@@ -778,14 +788,21 @@ export default function AdminSettingsPage() {
                       })
                     }
                   />
+                  <span className="text-muted-foreground">% refund</span>
                 </div>
-                <div className="space-y-2">
-                  <Label required>No-show charge %</Label>
+              </div>
+
+              {/* No-show */}
+              <div className="space-y-2">
+                <p className="text-sm font-medium">No-show</p>
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Student no-show =</span>
                   <Input
                     type="number"
                     min="0"
                     max="100"
                     required
+                    className="w-20"
                     value={policySettings.cancellation_policy.no_show_charge_pct}
                     onChange={(e) =>
                       setPolicySettings({
@@ -797,13 +814,9 @@ export default function AdminSettingsPage() {
                       })
                     }
                   />
+                  <span className="text-muted-foreground">% charged</span>
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Preview: Cancel {policySettings.cancellation_policy.full_refund_hours}h+ before = 100% refund.
-                Under {policySettings.cancellation_policy.full_refund_hours}h = {policySettings.cancellation_policy.partial_refund_pct}% refund.
-                No-show = {policySettings.cancellation_policy.no_show_charge_pct}% charged.
-              </p>
             </CardContent>
             <CardFooter className="justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
