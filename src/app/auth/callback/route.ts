@@ -52,10 +52,7 @@ export async function GET(request: Request) {
       if (next) {
         return NextResponse.redirect(`${origin}${next}`);
       }
-      if (profile.role === "tutor" || profile.role === "superadmin") {
-        return NextResponse.redirect(`${origin}/dashboard`);
-      }
-      return NextResponse.redirect(`${origin}/lessons`);
+      return NextResponse.redirect(`${origin}/dashboard`);
     }
   }
 

@@ -10,7 +10,7 @@ export interface SearchableSubject {
   category: string;
 }
 
-export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "hero" }: { subjects: SearchableSubject[]; dropdownDirection?: "up" | "down"; variant?: "hero" | "inline" }) {
+export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "hero", buttonText = "Find a tutor" }: { subjects: SearchableSubject[]; dropdownDirection?: "up" | "down"; variant?: "hero" | "inline"; buttonText?: string }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<SearchableSubject | null>(null);
   const [open, setOpen] = useState(false);
@@ -100,7 +100,7 @@ export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "h
             size="md"
             className={`${buttonClass} w-full sm:w-auto`}
             disabled={!selected}
-            render={selected ? <Link href={`/browse?subject=${selected.id}`} /> : undefined}
+            render={selected ? <Link href={`/book?subject_id=${selected.id}`} /> : undefined}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
@@ -117,7 +117,7 @@ export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "h
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-            <span>Find a tutor</span>
+            <span>{buttonText}</span>
           </Button>
         </div>
 
@@ -125,7 +125,7 @@ export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "h
           <div className={`absolute left-0 right-0 ${dropdownPos} max-h-72 overflow-y-auto rounded-lg bg-white shadow-xl ring-1 ring-black/10 z-50`}>
             {Object.entries(grouped).map(([category, items]) => (
               <div key={category}>
-                <div className="px-4 py-2 text-xs font-semibold text-navy-400 uppercase tracking-wider bg-gray-50 sticky top-0">
+                <div className="px-4 py-2 text-xs font-semibold text-navy-400 uppercase tracking-wider bg-gray-200">
                   {category}
                 </div>
                 {items.map((s) => (

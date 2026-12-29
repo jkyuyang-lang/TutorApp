@@ -62,7 +62,7 @@ export function PublicShellNav({ transparent }: { transparent?: boolean }) {
       <header className={`${transparent ? "" : "sticky top-0"} z-[60] transition-all duration-300 ${open ? "bg-navy-900 border-b border-white/10" : isTransparentTop ? "bg-transparent border-b border-transparent" : "border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"}`}>
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
           <Link href="/" className={`flex items-center transition-opacity duration-300 ${open ? "opacity-0" : ""}`}>
-            <img src={open ? "/logo-white.svg" : "/logo-color.svg"} alt="TutoringHive" className="h-6" />
+            <img src={open ? "/logo-white.svg" : "/logo-color.svg"} alt="TutoringHive" className="h-[38px]" />
           </Link>
           <nav className="hidden items-center gap-6 md:flex">
             {navLinks.map((link) => (

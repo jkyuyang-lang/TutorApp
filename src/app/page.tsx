@@ -3,11 +3,11 @@ import Image from "next/image";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { Button } from "@/components/ui/button";
+import { BookButton } from "@/components/book-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { AppNav } from "@/components/app-nav";
 import { EditableSection } from "@/components/editable-section";
-import { getNextSlots, type AvailabilityRule, type TimeOff, type ExistingLesson, type BookingRules } from "@/lib/slots";
 import type { FieldSchema } from "@/components/section-editor";
 import { CancellationPolicy } from "@/components/cancellation-policy";
 import { HowItWorks } from "@/components/how-it-works";
@@ -43,7 +43,15 @@ function merge<T extends Record<string, unknown>>(defaults: T, overrides?: Recor
 export default async function HomePage() {
   const supabase = createServiceClient();
 
-  const { data: tutor } = await supabase
+  // Load the primary/featured tutor — currently Lynn Yang
+  // To feature a different tutor, update the full_name filter below
+  const { data: featuredProfile } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("full_name", "Lynn Yang")
+    .single();
+
+  const tutorQuery = supabase
     .from("tutors")
     .select(`
       *,
@@ -51,9 +59,15 @@ export default async function HomePage() {
         *,
         subjects(name, category)
       )
-    `)
-    .limit(1)
-    .single();
+    `);
+
+  if (featuredProfile) {
+    tutorQuery.eq("profile_id", featuredProfile.id);
+  } else {
+    tutorQuery.limit(1);
+  }
+
+  const { data: tutor } = await tutorQuery.single();
 
   if (!tutor) {
     return (
@@ -108,41 +122,10 @@ export default async function HomePage() {
     return acc;
   }, {});
 
-  const { data: availRules } = await supabase
-    .from("availability_rules")
-    .select("*")
-    .eq("tutor_id", tutor.id);
-
-  const { data: timeOffsData } = await supabase
-    .from("time_off")
-    .select("*")
-    .eq("tutor_id", tutor.id)
-    .gte("ends_at", new Date().toISOString());
-
-  const { data: lessonsData } = await supabase
-    .from("lessons")
-    .select("starts_at, ends_at, status")
-    .eq("tutor_id", tutor.id)
-    .not("status", "in", '("canceled","late_cancel")')
-    .gte("starts_at", new Date().toISOString());
-
-  const nextSlots = getNextSlots(
-    (availRules ?? []) as AvailabilityRule[],
-    (timeOffsData ?? []) as TimeOff[],
-    (lessonsData ?? []) as ExistingLesson[],
-    {
-      buffer_minutes: tutor.buffer_minutes,
-      min_notice_hours: tutor.min_notice_hours,
-      booking_window_days: tutor.booking_window_days,
-      max_lessons_per_day: tutor.max_lessons_per_day,
-    } as BookingRules,
-    60,
-    profile.time_zone || "America/New_York",
-    10
-  );
-
   const policy = tutor.cancellation_policy as {
     full_refund_hours: number;
+    full_refund_pct?: number;
+    partial_refund_hours?: number;
     partial_refund_pct: number;
     no_show_charge_pct: number;
   };
@@ -166,11 +149,28 @@ export default async function HomePage() {
     isSuperAdmin = data?.role === "superadmin";
   }
 
-  // Load ALL subjects across all tutors for the Subjects & Rates section
+  // Load ALL subjects across active tutors for the Subjects & Rates section
+  // Use !inner join to exclude tutor_subjects where the tutor's profile is not a tutor/superadmin
   const { data: allTutorSubjects } = await supabase
     .from("tutor_subjects")
-    .select("*, subjects(id, name, category, category_sort_order, sort_order)")
+    .select("*, subjects(id, name, category, category_sort_order, sort_order), tutors!inner(profile_id)")
     .eq("active", true);
+
+  // Get profile roles for all tutors to filter out non-tutor profiles
+  const allProfileIds = [...new Set((allTutorSubjects ?? []).map((ts) => {
+    const tutor = ts.tutors as unknown as { profile_id: string };
+    return tutor?.profile_id;
+  }).filter(Boolean))];
+
+  const { data: tutorProfiles } = allProfileIds.length > 0
+    ? await supabase
+        .from("profiles")
+        .select("id, role")
+        .in("id", allProfileIds)
+        .in("role", ["tutor", "superadmin"])
+    : { data: [] };
+
+  const activeTutorProfileIds = new Set((tutorProfiles ?? []).map((p) => p.id));
 
   // Build a map: subject_id → { name, category, levels (merged), lowestPrice, tutorCount, sort orders }
   const subjectMap = new Map<string, {
@@ -186,6 +186,9 @@ export default async function HomePage() {
   for (const ts of allTutorSubjects ?? []) {
     const subj = ts.subjects as { id: string; name: string; category: string; category_sort_order: number; sort_order: number };
     if (!subj) continue;
+    // Skip tutor_subjects from non-tutor profiles
+    const tsTutor = ts.tutors as unknown as { profile_id: string };
+    if (!activeTutorProfileIds.has(tsTutor?.profile_id)) continue;
     let entry = subjectMap.get(subj.id);
     if (!entry) {
       entry = {
@@ -212,6 +215,14 @@ export default async function HomePage() {
   const allSubjectsList = Array.from(subjectMap.values()).sort(
     (a, b) => a.categorySortOrder - b.categorySortOrder || a.sortOrder - b.sortOrder
   );
+  // Load booking mode
+  const { data: bmSetting } = await supabase
+    .from("app_settings")
+    .select("value")
+    .eq("key", "booking_mode")
+    .single();
+  const bookingMode = (bmSetting?.value as string) || "multi";
+
   // Load editable content from DB
   const { data: siteContentRows } = await supabase
     .from("site_content")
@@ -226,12 +237,15 @@ export default async function HomePage() {
   /*  Section defaults & field schemas                                 */
   /* ---------------------------------------------------------------- */
   const heroDefaults = {
-    label: "Private Tutoring",
-    title: "Expert tutoring with TutoringHive",
-    subtitle: "Personalized one-on-one lessons designed to help you master challenging subjects, build confidence, and achieve your academic goals.",
+    label: "One-on-One Tutoring with {firstName}",
+    title: "Personalized lessons built around your child",
+    subtitle: "Every student learns differently. Get dedicated one-on-one sessions tailored to your child's pace, goals, and learning style — on a schedule that works for your family.",
     image: "/hero.jpg",
-    primaryButtonText: "Find a tutor",
-    secondaryButtonText: "Learn more",
+    primaryButtonText: "Book a session",
+    secondaryButtonText: "See how it works",
+    bioImage: profile.avatar_url || "",
+    bioText: `Meet ${firstName}`,
+    bioLink: "#about",
   };
   const hero = merge(heroDefaults, siteContent.hero);
   const heroFields: FieldSchema[] = [
@@ -241,14 +255,17 @@ export default async function HomePage() {
     { type: "textarea", label: "Subtitle", key: "subtitle" },
     { type: "text", label: "Primary Button Text", key: "primaryButtonText" },
     { type: "text", label: "Secondary Button Text", key: "secondaryButtonText" },
+    { type: "image", label: "Bio Image", key: "bioImage" },
+    { type: "text", label: "Bio Link Text", key: "bioText" },
+    { type: "text", label: "Bio Link URL", key: "bioLink" },
   ];
 
   const welcomeDefaults = {
     theme: "fh-section-gold",
     image: "https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?w=960&q=80",
     label: "Welcome",
-    title: "Personalized learning that gets results",
-    subtitle: tutor.bio || `${firstName} provides expert one-on-one tutoring tailored to each student's unique needs. With a focus on building deep understanding and confidence, every session is designed to help you reach your full potential.`,
+    title: "Every lesson is designed just for your child",
+    subtitle: tutor.bio || "No two students are alike. I focus on understanding how your child learns best, then build each session around their specific strengths, challenges, and goals. Whether they need help catching up, staying on track, or getting ahead — every minute is spent on what matters most to them.",
     buttonText: "Book your first session",
   };
   const welcome = merge(welcomeDefaults, siteContent.welcome);
@@ -263,23 +280,23 @@ export default async function HomePage() {
 
   const highlightsDefaults = {
     theme: "fh-section-cream",
-    label: "Why choose us",
-    title: "What makes our tutoring different",
+    label: "Why families choose one-on-one",
+    title: "Tutoring that actually fits your life",
     items: [
       {
         img: "https://images.unsplash.com/photo-1513258496099-48168024aec0?w=600&q=80",
-        title: "Flexible Scheduling",
-        desc: "Book lessons that fit your schedule. Available weekdays and weekends with easy online booking.",
+        title: "Your Schedule, Your Pace",
+        desc: "Book sessions when it works for you — mornings, evenings, or weekends. No fixed commitments, no packages required.",
       },
       {
         img: "https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=600&q=80",
-        title: "Personalized Approach",
-        desc: "Every student learns differently. Lessons are tailored to your pace, learning style, and goals.",
+        title: "Lessons Built Around Your Child",
+        desc: "Each session is customized to target exactly what your child needs — whether it's filling gaps, reinforcing classwork, or preparing for a test.",
       },
       {
         img: "https://images.unsplash.com/photo-1471970394675-613138e45da3?w=600&q=80",
-        title: "Track Your Progress",
-        desc: "After each session, receive detailed notes on what was covered, homework, and next steps.",
+        title: "Undivided Attention",
+        desc: "No group settings, no distractions. Your child gets a dedicated tutor focused entirely on their learning for the full session.",
       },
     ],
   };
@@ -301,13 +318,13 @@ export default async function HomePage() {
 
   const howItWorksDefaults = {
     theme: "fh-section-gold",
-    label: "Getting started",
+    label: "Getting started is easy",
     title: "How It Works",
     steps: [
-      { step: "01", title: "Choose a Subject", desc: "Pick from the available subjects and select a session length." },
-      { step: "02", title: "Pick a Time", desc: "Browse available slots and choose one that works for you." },
-      { step: "03", title: "Confirm & Pay", desc: "Secure your spot with a quick online checkout." },
-      { step: "04", title: "Start Learning", desc: "Join the video call and get personalized instruction." },
+      { step: "01", title: "Pick a Subject", desc: "Choose the subject your child needs help with and select a session length." },
+      { step: "02", title: "Find a Time That Fits", desc: "Browse open availability and book a slot that works for your family's schedule." },
+      { step: "03", title: "Confirm & Pay", desc: "Secure your session with a quick, safe checkout. No subscriptions or packages." },
+      { step: "04", title: "Start Learning", desc: "Join the video call for a focused, one-on-one lesson customized to your child's needs." },
     ],
   };
   const howItWorks = merge(howItWorksDefaults, siteContent.howItWorks);
@@ -328,10 +345,11 @@ export default async function HomePage() {
 
   const aboutDefaults = {
     image: "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?w=1920&q=80",
-    label: tutor.years_experience ? `${tutor.years_experience}+ years of experience` : "Experienced educator",
-    title: `About ${firstName}`,
-    description: tutor.credentials || `Dedicated to helping students build confidence, master challenging material, and develop the skills they need to succeed — one lesson at a time.`,
+    label: tutor.years_experience ? `${tutor.years_experience}+ years of teaching experience` : "Experienced educator",
+    title: `Meet ${firstName}`,
+    description: tutor.credentials || `I believe every student can succeed with the right support. My approach is simple: understand how your child learns, meet them where they are, and build their confidence one session at a time. I tailor every lesson to their unique needs — no cookie-cutter curriculum, just focused attention on what will make the biggest difference.`,
     buttonText: "Get in touch",
+    buttonLink: "#contact",
   };
   const about = merge(aboutDefaults, siteContent.about);
   const aboutFields: FieldSchema[] = [
@@ -340,19 +358,20 @@ export default async function HomePage() {
     { type: "text", label: "Title", key: "title" },
     { type: "textarea", label: "Description", key: "description" },
     { type: "text", label: "Button Text", key: "buttonText" },
+    { type: "text", label: "Button Link", key: "buttonLink" },
   ];
 
   const contactDefaults = {
     theme: "fh-section-cream",
     label: "Contact",
-    title: "Get in Touch",
-    subtitle: `Have questions about tutoring, scheduling, or pricing? Reach out and ${firstName} will get back to you within 24 hours.`,
+    title: "Questions? Let's Talk",
+    subtitle: "Not sure where to start? Send a message and I'll help you figure out the right plan for your child.",
     image: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?w=1200&q=85",
-    buttonText: "Fill out inquiry form",
+    buttonText: "Send a message",
     items: [
-      { title: "Send an Inquiry", desc: "Fill out the form and get a personal response." },
-      { title: "Direct Messaging", desc: `Sign up to message ${firstName} directly through the platform.` },
-      { title: "Online Sessions", desc: "All lessons are held via video call. No commute needed." },
+      { title: "Quick Response", desc: "Send an inquiry and get a personal reply, usually within a few hours." },
+      { title: "Direct Messaging", desc: "Once you sign up, message me directly through the platform anytime." },
+      { title: "100% Online", desc: "All sessions are held via video call — your child can learn from anywhere." },
     ],
   };
   const contact = merge(contactDefaults, siteContent.contact);
@@ -378,13 +397,13 @@ export default async function HomePage() {
     label: "Support",
     title: "Frequently Asked Questions",
     items: [
-      { question: "How do online lessons work?", answer: `All lessons take place over video call (Zoom). After booking, you'll receive a meeting link. Just click to join at the scheduled time. All you need is a computer or tablet with internet access.` },
-      { question: "What subjects and levels do you teach?", answer: `${firstName} teaches ${subjects.map((s) => s.subjects.name).join(", ")}. Levels range from middle school through AP and college-level courses.` },
-      { question: "How much do lessons cost?", answer: lowestPrice ? `Rates start at $${lowestPrice} per session and vary by subject and duration. See the Subjects section above for full pricing.` : "Pricing varies by subject and duration. See the Subjects section above for details." },
-      { question: "Can I reschedule or cancel a lesson?", answer: policy ? `Yes! Cancel or reschedule ${policy.full_refund_hours}+ hours before for a full refund. Late cancellations receive a ${policy.partial_refund_pct}% refund.` : "Yes, you can reschedule or cancel through your account dashboard." },
-      { question: "Do I need to commit to a set schedule?", answer: "No commitment or package required. Book individual lessons whenever you need them. Many students start with weekly sessions, but you can book as often as you like." },
-      { question: "How do I track my child's progress?", answer: `After each lesson, ${firstName} publishes session notes covering what was discussed, homework assignments, and next steps.` },
-      { question: "Is there a free trial or introductory session?", answer: `Contact ${firstName} directly through the inquiry form to ask about introductory rates or a consultation call before your first session.` },
+      { question: "How do online sessions work?", answer: `Everything happens over video call (Zoom). After booking, you'll receive a meeting link. Just click to join at the scheduled time — all you need is a computer or tablet with internet access.` },
+      { question: "What subjects and levels are available?", answer: `I offer ${subjects.map((s) => s.subjects.name).join(", ")}. Levels range from grade school through middle school, high school, AP, and college-level courses.` },
+      { question: "How much does it cost?", answer: lowestPrice ? `Rates start at $${lowestPrice} per session and vary by subject and duration. See the Subjects section above for full pricing.` : "Pricing varies by subject and duration. See the Subjects section above for details." },
+      { question: "Can I reschedule or cancel?", answer: policy ? `Yes! Cancel or reschedule ${policy.full_refund_hours}+ hours before for a full refund. Late changes receive a ${policy.partial_refund_pct}% refund.` : "Yes, you can reschedule or cancel through your account dashboard." },
+      { question: "Do I need to commit to a set schedule?", answer: "Not at all. There are no packages or long-term commitments. Book a single session whenever your child needs help, or set up a regular weekly slot — it's completely flexible." },
+      { question: "How are lessons customized?", answer: "Before each session, you can share what your child is working on or struggling with. I use that to plan a focused lesson targeting exactly what they need — whether it's homework help, test prep, or building foundational skills." },
+      { question: "How do I track my child's progress?", answer: "After every session, I publish detailed notes covering what we worked on, any assignments given, and recommended next steps so you're always in the loop." },
     ],
   };
   const faq = merge(faqDefaults, siteContent.faq);
@@ -405,8 +424,8 @@ export default async function HomePage() {
   const becomeTutorDefaults = {
     theme: "fh-section-dark",
     label: "Join our team",
-    title: "Interested in Becoming a Tutor?",
-    description: "Share your knowledge and make a real difference in students\u2019 lives. As a tutor on our platform, you\u2019ll enjoy flexible scheduling, competitive pay, and the satisfaction of helping others succeed.",
+    title: "Interested in Tutoring with Us?",
+    description: "We're looking for passionate educators who believe in one-on-one instruction. Set your own schedule, teach the subjects you love, and make a real difference in students' lives.",
     buttonText: "Apply Now",
     perks: [
       { title: "Set Your Own Rates", desc: "You decide what to charge. Keep more of what you earn." },
@@ -465,9 +484,9 @@ export default async function HomePage() {
   const ctaDefaults = {
     image: "https://images.unsplash.com/photo-1529390079861-591de354faf5?w=1920&q=80",
     title: "Ready to get started?",
-    subtitle: "Join students who are building confidence and achieving their goals with personalized one-on-one tutoring.",
-    primaryButtonText: "Create free account",
-    secondaryButtonText: "Ask a question first",
+    subtitle: "Book a one-on-one session and see the difference personalized attention makes. No commitments — just focused learning on your schedule.",
+    primaryButtonText: "Book your first session",
+    secondaryButtonText: "Have a question? Reach out",
   };
   const cta = merge(ctaDefaults, siteContent.cta);
   const ctaFields: FieldSchema[] = [
@@ -479,7 +498,7 @@ export default async function HomePage() {
   ];
 
   const footerDefaults = {
-    tagline: "Personalized one-on-one tutoring to help students build confidence and achieve their academic goals.",
+    tagline: "Personalized one-on-one tutoring — flexible scheduling, customized lessons, real results.",
   };
   const footer = merge(footerDefaults, siteContent.footer);
   const footerFields: FieldSchema[] = [
@@ -491,6 +510,9 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-4 focus:left-4 focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg">
+        Skip to main content
+      </a>
       {/* ============================================================ */}
       {/* HERO                                                         */}
       {/* ============================================================ */}
@@ -503,29 +525,75 @@ export default async function HomePage() {
       )}
 
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="hero" fields={heroFields} content={hero}>
-        <section className="relative h-[85vh] min-h-[600px] overflow-visible">
+        <section id="main-content" aria-label="Find a tutor" className="relative min-h-screen md:min-h-0 md:h-auto overflow-visible">
           <Image
             src={hero.image as string}
-            alt="Hero background"
+            alt="Student studying — find the right tutor for any subject"
             fill
             priority
             className="object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/50 to-black/80" />
 
-          <div className="relative z-10 flex h-full items-center">
+          <div className="relative z-10 flex h-full pt-28 pb-16 md:pt-24 md:pb-20 md:items-center">
             <div className="mx-auto w-full max-w-6xl px-6">
-              <div className="max-w-2xl space-y-6">
-                <p id="hero-search" className="scroll-mt-20 fh-label text-gold-300">{hero.label as string}</p>
-                <h1 className="text-5xl font-bold leading-[1.1] tracking-tight text-white sm:text-6xl lg:text-7xl">
-                  {heroTitle}
-                </h1>
-                <p className="text-lg leading-relaxed text-white/80 max-w-xl">{hero.subtitle as string}</p>
-                <div>
-                  <SubjectSearch
-                    subjects={allSubjectsList.map((s) => ({ id: s.id, name: s.name, category: s.category }))}
-                  />
+              <div className="max-w-4xl">
+                <div className="flex items-start gap-10">
+                  {(hero.bioImage as string) && (
+                    <div className="hidden md:block shrink-0 mt-[3.25rem]">
+                      <div className="relative">
+                        <img
+                          src={hero.bioImage as string}
+                          alt={hero.bioText as string}
+                          className="h-48 w-48 lg:h-56 lg:w-56 rounded-full object-cover ring-4 ring-gold-300/40 shadow-2xl"
+                        />
+                        <div className="absolute -bottom-3 left-1/2 -translate-x-1/2">
+                          <Button
+                            size="sm"
+                            className="bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold shadow-lg whitespace-nowrap"
+                            render={<a href={hero.bioLink as string} />}
+                          >
+                            {hero.bioText as string}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                  <div className="space-y-6">
+                    {/* Mobile bio image — above title */}
+                    {(hero.bioImage as string) && (
+                      <div className="md:hidden flex mb-12">
+                        <div className="relative">
+                          <img
+                            src={hero.bioImage as string}
+                            alt={hero.bioText as string}
+                            className="h-36 w-36 rounded-full object-cover ring-4 ring-gold-300/40 shadow-2xl"
+                          />
+                          <div className="absolute -bottom-3 left-1/2 -translate-x-1/2">
+                            <Button
+                              size="sm"
+                              className="bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold shadow-lg whitespace-nowrap"
+                              render={<a href={hero.bioLink as string} />}
+                            >
+                              {hero.bioText as string}
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    <p id="hero-search" className="scroll-mt-20 fh-label text-gold-300">{hero.label as string}</p>
+                    <h1 className="text-5xl font-bold leading-[1.1] tracking-tight text-white sm:text-6xl lg:text-7xl">
+                      {heroTitle}
+                    </h1>
+                    <p className="text-lg leading-relaxed text-white/80 max-w-xl">{hero.subtitle as string}</p>
+                  </div>
                 </div>
+                  <div className="mt-10">
+                    <SubjectSearch
+                      subjects={allSubjectsList.map((s) => ({ id: s.id, name: s.name, category: s.category }))}
+                      buttonText={bookingMode === "single" ? "Book a lesson" : "Find a tutor"}
+                    />
+                  </div>
               </div>
             </div>
           </div>
@@ -536,11 +604,11 @@ export default async function HomePage() {
       {/* WELCOME                                                      */}
       {/* ============================================================ */}
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="welcome" fields={welcomeFields} content={welcome}>
-        <section className={welcome.theme as string}>
+        <section aria-label="Welcome" className={welcome.theme as string}>
           <div className="mx-auto max-w-6xl px-6 py-20">
             <div className="grid gap-0 overflow-hidden rounded-2xl shadow-2xl md:grid-cols-2">
               <div className="relative h-72 md:h-auto md:min-h-[400px]">
-                <Image src={welcome.image as string} alt="Welcome" fill className="object-cover" />
+                <Image src={welcome.image as string} alt="Student focused on learning" fill className="object-cover" />
               </div>
               <div className="bg-navy-900 p-10 md:p-14 flex flex-col justify-center">
                 <p className="fh-label text-gold-300 mb-4">{welcome.label as string}</p>
@@ -548,9 +616,9 @@ export default async function HomePage() {
                 <p className="mt-4 text-gold-100/80 leading-relaxed">{welcome.subtitle as string}</p>
                 {tutor.credentials && <p className="mt-3 text-sm text-gold-200/60">{tutor.credentials}</p>}
                 <div className="mt-8">
-                  <Button className="bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold" render={<Link href={`/book?tutor_id=${tutor.id}`} />}>
+                  <BookButton className="bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold" href="/book">
                     {welcome.buttonText as string}
-                  </Button>
+                  </BookButton>
                 </div>
               </div>
             </div>
@@ -562,7 +630,7 @@ export default async function HomePage() {
       {/* HIGHLIGHTS                                                   */}
       {/* ============================================================ */}
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="highlights" fields={highlightsFields} content={highlights}>
-        <section className={highlights.theme as string}>
+        <section aria-label="Why choose us" className={highlights.theme as string}>
           <div className="mx-auto max-w-6xl px-6 py-20">
             <p className="fh-label text-navy-500 mb-3">{highlights.label as string}</p>
             <h2 className="text-3xl font-bold sm:text-4xl">{highlights.title as string}</h2>
@@ -649,8 +717,8 @@ export default async function HomePage() {
       {/* ABOUT                                                        */}
       {/* ============================================================ */}
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="about" fields={aboutFields} content={about}>
-        <section id="about" className="relative h-[50vh] min-h-[400px] overflow-hidden">
-          <Image src={about.image as string} alt="About" fill className="object-cover" />
+        <section id="about" aria-label="About the educator" className="relative h-[50vh] min-h-[400px] overflow-hidden">
+          <Image src={about.image as string} alt="Meet our experienced educators" fill className="object-cover" />
           <div className="absolute inset-0 bg-gradient-to-r from-navy-900/90 via-navy-900/70 to-transparent" />
           <div className="relative z-10 flex h-full items-end">
             <div className="mx-auto w-full max-w-6xl px-6 pb-12">
@@ -660,7 +728,7 @@ export default async function HomePage() {
               <h2 className="text-4xl font-bold text-white sm:text-5xl tracking-tight">{about.title as string}</h2>
               <p className="mt-2 text-gold-100/60 max-w-lg">{about.description as string}</p>
               <div className="mt-4">
-                <Button className="bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold" render={<a href="#contact" />}>
+                <Button className="bg-gold-400 text-navy-900 hover:bg-gold-300 font-semibold" render={<a href={about.buttonLink as string} />}>
                   {about.buttonText as string}
                 </Button>
               </div>
@@ -669,43 +737,12 @@ export default async function HomePage() {
         </section>
       </EditableSection>
 
-      {/* ============================================================ */}
-      {/* AVAILABILITY                                                 */}
-      {/* ============================================================ */}
-      {nextSlots.length > 0 && (
-        <section id="availability" className="fh-section-sage">
-          <div className="mx-auto max-w-6xl px-6 py-20">
-            <p className="fh-label text-navy-700 mb-3">Schedule</p>
-            <h2 className="text-3xl font-bold sm:text-4xl">Next Available Slots</h2>
-            <p className="mt-2 text-navy-600">Here are the next open times. Sign up to see the full calendar and book.</p>
-            <div className="mt-8 grid gap-3 sm:grid-cols-2">
-              {nextSlots.map((slot, i) => (
-                <div key={i} className="flex items-center justify-between rounded-xl bg-white px-5 py-4 shadow-sm ring-1 ring-black/5">
-                  <span className="text-sm font-medium">
-                    {slot.starts_at.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
-                  </span>
-                  <span className="text-sm font-bold">
-                    {slot.starts_at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
-                    {" "}&ndash;{" "}
-                    {slot.ends_at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className="mt-8">
-              <Button className="bg-navy-900 text-gold-300 hover:bg-navy-800 font-semibold" render={<Link href="/signup" />}>
-                Sign up to book a slot
-              </Button>
-            </div>
-          </div>
-        </section>
-      )}
 
       {/* ============================================================ */}
       {/* CONTACT                                                      */}
       {/* ============================================================ */}
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="contact" fields={contactFields} content={contact}>
-        <section id="contact" className={contact.theme as string}>
+        <section id="contact" aria-label="Contact us" className={contact.theme as string}>
           <div className="mx-auto max-w-6xl px-6 py-20">
             <div className="grid gap-10 md:grid-cols-2 items-center">
               <div className="space-y-6">
@@ -730,7 +767,7 @@ export default async function HomePage() {
                 <Button className="font-semibold" render={<Link href="/inquiry" />}>{contact.buttonText as string}</Button>
               </div>
               <div className="relative h-80 md:h-full md:min-h-[400px] overflow-hidden rounded-2xl">
-                <Image src={contact.image as string} alt="Contact" fill className="object-cover" />
+                <Image src={contact.image as string} alt="Get in touch with us" fill className="object-cover" />
               </div>
             </div>
           </div>
@@ -758,7 +795,7 @@ export default async function HomePage() {
       {/* FAQ                                                          */}
       {/* ============================================================ */}
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="faq" fields={faqFields} content={faq}>
-        <section id="faq" className={faq.theme as string}>
+        <section id="faq" aria-label="Frequently asked questions" className={faq.theme as string}>
           <div className="mx-auto max-w-3xl px-6 py-20">
             <div className="text-center mb-12">
               <p className="fh-label text-gold-300 mb-3">{faq.label as string}</p>
@@ -777,8 +814,8 @@ export default async function HomePage() {
       {/* CTA                                                          */}
       {/* ============================================================ */}
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="cta" fields={ctaFields} content={cta}>
-        <section className="relative h-[45vh] min-h-[350px] overflow-hidden">
-          <Image src={cta.image as string} alt="CTA background" fill className="object-cover" />
+        <section aria-label="Get started today" className="relative h-[45vh] min-h-[350px] overflow-hidden">
+          <Image src={cta.image as string} alt="Start your learning journey" fill className="object-cover" />
           <div className="absolute inset-0 bg-navy-900/80" />
           <div className="relative z-10 flex h-full items-center justify-center text-center">
             <div className="max-w-2xl px-6 space-y-6">
@@ -801,34 +838,34 @@ export default async function HomePage() {
       {/* FOOTER                                                       */}
       {/* ============================================================ */}
       <EditableSection isSuperAdmin={isSuperAdmin} sectionKey="footer" fields={footerFields} content={footer}>
-        <footer className="bg-navy-900 text-gold-100">
+        <footer aria-label="Site footer" className="bg-navy-900 text-gold-100">
           <div className="mx-auto max-w-6xl px-6 py-16">
             <div className="grid gap-10 sm:grid-cols-3">
               <div>
-                <span className="text-lg font-bold text-white">{profile.full_name} Tutoring</span>
+                <span className="text-lg font-bold text-white">TutoringHive</span>
                 <p className="mt-3 text-sm text-gold-100/50 leading-relaxed">{footer.tagline as string}</p>
               </div>
-              <div>
+              <nav aria-label="Site navigation">
                 <p className="fh-label text-gold-400 mb-4">Navigate</p>
                 <div className="space-y-2 text-sm">
-                  <a href="#hero-search" className="block text-gold-100/60 hover:text-white transition-colors">Find a Tutor</a>
-                  <a href="#faq" className="block text-gold-100/60 hover:text-white transition-colors">How Lessons Work</a>
+                  <a href="#hero-search" className="block text-gold-100/60 hover:text-white transition-colors">Browse Subjects</a>
+                  <a href="#faq" className="block text-gold-100/60 hover:text-white transition-colors">How It Works</a>
                   <a href="#faq" className="block text-gold-100/60 hover:text-white transition-colors">FAQs</a>
-                  <a href="#become-tutor" className="block text-gold-100/60 hover:text-white transition-colors">Become a Tutor</a>
-                  <a href="#about" className="block text-gold-100/60 hover:text-white transition-colors">About Us</a>
+                  <a href="#become-tutor" className="block text-gold-100/60 hover:text-white transition-colors">Teach with Us</a>
+                  <a href="#about" className="block text-gold-100/60 hover:text-white transition-colors">About</a>
                 </div>
-              </div>
-              <div>
+              </nav>
+              <nav aria-label="Account links">
                 <p className="fh-label text-gold-400 mb-4">Get started</p>
                 <div className="space-y-2 text-sm">
                   <Link href="/signup" className="block text-gold-100/60 hover:text-white transition-colors">Create account</Link>
                   <Link href="/login" className="block text-gold-100/60 hover:text-white transition-colors">Log in</Link>
-                  <Link href="/inquiry" className="block text-gold-100/60 hover:text-white transition-colors">Send inquiry</Link>
+                  <Link href="/inquiry" className="block text-gold-100/60 hover:text-white transition-colors">Support</Link>
                 </div>
-              </div>
+              </nav>
             </div>
             <div className="mt-12 border-t border-white/10 pt-8 text-center text-xs text-gold-100/40">
-              &copy; {new Date().getFullYear()} {profile.full_name} Tutoring. All rights reserved.
+              &copy; {new Date().getFullYear()} TutoringHive. All rights reserved.
             </div>
           </div>
         </footer>

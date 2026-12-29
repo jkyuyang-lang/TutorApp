@@ -20,10 +20,10 @@ export function ChangePasswordForm({ profileId, email, sectionId }: ChangePasswo
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
 
-  function clearForm() {
+  function clearForm(clearMessage = true) {
     setNewPassword("");
     setConfirmPassword("");
-    setMessage("");
+    if (clearMessage) setMessage("");
   }
 
   async function handleSave() {
@@ -50,7 +50,7 @@ export function ChangePasswordForm({ profileId, email, sectionId }: ChangePasswo
         setMessage(`Error: ${error.message}`);
       } else {
         setMessage("Password updated successfully.");
-        clearForm();
+        clearForm(false);
       }
     } catch {
       setMessage("Error: Something went wrong. Please try again.");

@@ -150,6 +150,14 @@ export default function AdminRefundsPage() {
 
   const columns = useMemo<Column<Payment>[]>(() => [
     {
+      key: "booking_id",
+      label: "Booking ID",
+      sortable: true,
+      sortValue: (row) => row.lesson_id,
+      cellClassName: "text-muted-foreground font-mono text-xs",
+      render: (row) => row.lesson_id.slice(0, 8),
+    },
+    {
       key: "date",
       label: "Date",
       sortable: true,
@@ -217,19 +225,18 @@ export default function AdminRefundsPage() {
       sortable: true,
       align: "right",
       sortValue: (row) => row.amount_cents,
-      cellClassName: "font-bold",
-      render: (row) => `$${(row.amount_cents / 100).toFixed(2)}`,
-    },
-    {
-      key: "refunded",
-      label: "Refunded",
-      sortable: true,
-      align: "right",
-      sortValue: (row) => row.refunds.reduce((s, r) => s + r.amount_cents, 0),
-      cellClassName: "font-bold text-muted-foreground",
       render: (row) => {
         const refunded = row.refunds.reduce((s, r) => s + r.amount_cents, 0);
-        return refunded > 0 ? `$${(refunded / 100).toFixed(2)}` : "—";
+        return (
+          <div>
+            <span className="font-bold">${(row.amount_cents / 100).toFixed(2)}</span>
+            {refunded > 0 && (
+              <div className="text-xs font-medium text-green-600">
+                +${(refunded / 100).toFixed(2)} credit
+              </div>
+            )}
+          </div>
+        );
       },
     },
     {

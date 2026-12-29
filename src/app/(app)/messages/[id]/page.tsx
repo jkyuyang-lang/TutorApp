@@ -257,11 +257,13 @@ export default function ConversationPage() {
         )}
         {messages.map((msg) => {
           const isMine = msg.sender_id === profileId;
+          const senderLabel = isMine ? "You" : otherName;
           return (
             <div
               key={msg.id}
-              className={`flex ${isMine ? "justify-end" : "justify-start"}`}
+              className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}
             >
+              <p className={`text-[10px] font-medium text-muted-foreground mb-0.5 ${isMine ? "pr-1" : "pl-1"}`}>{senderLabel}</p>
               <div
                 className={`max-w-[75%] rounded-2xl px-4 py-2 ${
                   isMine

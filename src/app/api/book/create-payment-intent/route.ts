@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lesson_id, save_payment_method } = await req.json();
+  const { lesson_id } = await req.json();
   if (!lesson_id) {
     return NextResponse.json({ error: "Missing lesson_id" }, { status: 400 });
   }
@@ -89,9 +89,9 @@ export async function POST(req: NextRequest) {
       .eq("id", lesson.tutor_id)
       .single();
 
-    // Ensure Stripe customer exists if saving payment method
+    // Ensure Stripe customer exists (needed for saving payment methods)
     let customerId = profile.stripe_customer_id as string | null;
-    if (save_payment_method && !customerId) {
+    if (!customerId) {
       const customer = await stripe.customers.create({
         email: user.email,
         name: profile.full_name || undefined,
@@ -121,8 +121,8 @@ export async function POST(req: NextRequest) {
       receipt_email: user.email ?? undefined,
       automatic_payment_methods: { enabled: true },
       payment_method_configuration: "pmc_1Uqig5IjTpLJ9lm6PDkLoHe7",
-      ...(customerId ? { customer: customerId } : {}),
-      ...(save_payment_method ? { setup_future_usage: "off_session" as const } : {}),
+      customer: customerId,
+      setup_future_usage: "off_session" as const,
     };
 
     // If tutor has completed Stripe Connect onboarding, set up for later transfer

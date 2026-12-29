@@ -207,6 +207,20 @@ export default function RescheduleLessonPage() {
     setSubmitting(true);
     setError(null);
 
+    // Re-check lesson status before proceeding
+    const supabase = createClient();
+    const { data: freshLesson } = await supabase
+      .from("lessons")
+      .select("status")
+      .eq("id", lessonId)
+      .single();
+
+    if (freshLesson && ["canceled", "late_cancel"].includes(freshLesson.status)) {
+      setError("This lesson has already been canceled and cannot be rescheduled.");
+      setSubmitting(false);
+      return;
+    }
+
     // Step 1: Cancel old lesson
     const cancelRes = await fetch(`/api/lessons/${lessonId}/cancel`, {
       method: "POST",
@@ -259,7 +273,6 @@ export default function RescheduleLessonPage() {
     }
 
     // Step 4: Link old lesson to new lesson
-    const supabase = createClient();
     await supabase
       .from("lessons")
       .update({ rescheduled_to: holdData.lesson_id })

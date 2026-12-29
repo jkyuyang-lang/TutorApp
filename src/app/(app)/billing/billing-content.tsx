@@ -5,35 +5,38 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { DataTable, type Column } from "@/components/data-table";
-import { paymentStatusColors as statusColors } from "@/lib/status-colors";
-import { formatCurrency, formatShortDate, formatLongDate, formatTimeRange } from "@/lib/format";
+import { lessonStatusColors, getLessonDisplayStatus, getLessonStatusLabel } from "@/lib/status-colors";
+import { formatCurrency, formatShortDate, formatLongDate, formatTimeRange, formatTimeWithZone } from "@/lib/format";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogFooter,
+  DialogClose,
 } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Trash2 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 interface PaymentRow {
   id: string;
+  lesson_id: string;
   amount_cents: number;
   currency: string;
   status: string;
   created_at: string;
+  refund_amount_cents: number;
+  refund_created_at: string | null;
   subject_name: string;
   learner_name: string;
   lesson_starts_at: string | null;
   lesson_ends_at: string | null;
   lesson_format: string | null;
+  lesson_status: string | null;
   tutor_name: string | null;
 }
 
-interface RefundRow {
-  id: string;
-  amount_cents: number;
-  reason: string | null;
-  created_at: string;
-}
 
 interface CreditRow {
   id: string;
@@ -44,26 +47,102 @@ interface CreditRow {
 
 interface BillingContentProps {
   isTutor: boolean;
+  isSuperadmin: boolean;
   totalPaid: number;
   totalRefunded: number;
   totalCredits: number;
   payments: PaymentRow[];
-  refunds: RefundRow[];
   credits: CreditRow[];
 }
 
 export function BillingContent({
   isTutor,
+  isSuperadmin,
   totalPaid,
   totalRefunded,
   totalCredits,
   payments,
-  refunds,
   credits,
 }: BillingContentProps) {
   const [selectedPayment, setSelectedPayment] = useState<PaymentRow | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"paid" | "refunded" | "credits" | null>(null);
+  const [selectedPayments, setSelectedPayments] = useState<Set<string>>(new Set());
+  const [showBulkDelete, setShowBulkDelete] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  const filteredPayments = useMemo(() => {
+    if (!statusFilter) return payments;
+    if (statusFilter === "paid") return payments.filter((p) => p.status === "succeeded" || p.status === "partially_refunded");
+    if (statusFilter === "refunded") return payments.filter((p) => p.refund_amount_cents > 0);
+    return payments;
+  }, [payments, statusFilter]);
+
+  function togglePaymentSelect(id: string) {
+    setSelectedPayments((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllPayments() {
+    if (selectedPayments.size === filteredPayments.length && filteredPayments.length > 0) {
+      setSelectedPayments(new Set());
+    } else {
+      setSelectedPayments(new Set(filteredPayments.map((p) => p.id)));
+    }
+  }
+
+  async function handleBulkDeletePayments() {
+    setBulkDeleting(true);
+    try {
+      const supabase = createClient();
+      const ids = Array.from(selectedPayments);
+      const { error } = await supabase.from("payments").delete().in("id", ids);
+      if (error) throw error;
+      setSelectedPayments(new Set());
+      setShowBulkDelete(false);
+      window.location.reload();
+    } catch (err) {
+      console.error("Failed to delete payments:", err);
+      alert("Failed to delete payments. Please try again.");
+    } finally {
+      setBulkDeleting(false);
+    }
+  }
 
   const paymentColumns: Column<PaymentRow>[] = useMemo(() => [
+    {
+      key: "checkbox",
+      label: "",
+      header: (
+        <input
+          type="checkbox"
+          checked={selectedPayments.size === filteredPayments.length && filteredPayments.length > 0}
+          onChange={toggleAllPayments}
+          className="size-4 rounded border-gray-300"
+        />
+      ),
+      render: (p) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={selectedPayments.has(p.id)}
+            onChange={() => togglePaymentSelect(p.id)}
+            className="size-4 rounded border-gray-300"
+          />
+        </span>
+      ),
+    },
+    {
+      key: "booking_id",
+      label: "Booking ID",
+      sortable: true,
+      sortValue: (p) => p.lesson_id,
+      cellClassName: "font-mono text-xs",
+      render: (p) => p.lesson_id?.slice(0, 8) ?? "—",
+    },
     {
       key: "subject",
       label: "Subject",
@@ -71,6 +150,13 @@ export function BillingContent({
       sortValue: (p) => p.subject_name,
       render: (p) => p.subject_name,
     },
+    ...(isSuperadmin ? [{
+      key: "tutor",
+      label: "Tutor",
+      sortable: true,
+      sortValue: (p: PaymentRow) => p.tutor_name || "",
+      render: (p: PaymentRow) => p.tutor_name || "—",
+    }] : []),
     {
       key: "learner",
       label: "Learner",
@@ -80,61 +166,63 @@ export function BillingContent({
       render: (p) => p.learner_name,
     },
     {
-      key: "date",
-      label: "Date",
+      key: "lesson_date",
+      label: "Lesson Date",
       sortable: true,
-      sortValue: (p) => new Date(p.created_at).getTime(),
+      sortValue: (p) => p.lesson_starts_at ? new Date(p.lesson_starts_at).getTime() : 0,
       cellClassName: "text-muted-foreground",
-      render: (p) => p.lesson_starts_at ? formatShortDate(p.lesson_starts_at) : formatShortDate(p.created_at),
+      render: (p) => p.lesson_starts_at && p.lesson_ends_at ? (
+        <div>
+          <div>{formatDateWithYear(p.lesson_starts_at)}</div>
+          <div className="text-xs">{formatTimeRange(p.lesson_starts_at, p.lesson_ends_at)}</div>
+        </div>
+      ) : "—",
     },
     {
       key: "status",
       label: "Status",
       sortable: true,
-      sortValue: (p) => p.status,
-      render: (p) => (
-        <Badge variant="secondary" className={`text-xs ${statusColors[p.status] || ""}`}>
-          {p.status.replace("_", " ")}
-        </Badge>
-      ),
+      sortValue: (p) => p.lesson_status || p.status,
+      render: (p) => {
+        const displayStatus = p.lesson_status && p.lesson_starts_at && p.lesson_ends_at
+          ? getLessonDisplayStatus(p.lesson_status, p.lesson_starts_at, p.lesson_ends_at)
+          : p.lesson_status || p.status;
+        return (
+          <Badge className={`text-xs border-0 ${lessonStatusColors[displayStatus] || "bg-secondary text-secondary-foreground"}`}>
+            {getLessonStatusLabel(displayStatus)}
+          </Badge>
+        );
+      },
     },
     {
-      key: "amount",
-      label: "Amount",
+      key: "charge",
+      label: "Charge",
       sortable: true,
       align: "right" as const,
       sortValue: (p) => p.amount_cents,
-      cellClassName: "font-bold",
-      render: (p) => formatCurrency(p.amount_cents),
-    },
-  ], []);
-
-  const refundColumns: Column<RefundRow>[] = useMemo(() => [
-    {
-      key: "reason",
-      label: "Reason",
-      sortable: true,
-      sortValue: (r) => r.reason || "",
-      render: (r) => r.reason || "No reason provided",
+      render: (p) => (
+        <div>
+          <div className="font-bold">{formatCurrency(p.amount_cents)}</div>
+          <div className="text-xs text-muted-foreground">{formatDateWithYear(p.created_at)}</div>
+        </div>
+      ),
     },
     {
-      key: "date",
-      label: "Date",
-      sortable: true,
-      sortValue: (r) => new Date(r.created_at).getTime(),
-      cellClassName: "text-muted-foreground",
-      render: (r) => formatShortDate(r.created_at),
-    },
-    {
-      key: "amount",
-      label: "Amount",
+      key: "refund",
+      label: "Refund",
       sortable: true,
       align: "right" as const,
-      sortValue: (r) => r.amount_cents,
-      cellClassName: "font-bold",
-      render: (r) => formatCurrency(r.amount_cents),
+      sortValue: (p) => p.refund_amount_cents,
+      render: (p) => p.refund_amount_cents > 0 ? (
+        <div>
+          <div className="font-bold text-green-600">+{formatCurrency(p.refund_amount_cents)}</div>
+          <div className="text-xs text-muted-foreground">{p.refund_created_at ? formatDateWithYear(p.refund_created_at) : "—"}</div>
+        </div>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      ),
     },
-  ], []);
+  ], [isSuperadmin, selectedPayments, filteredPayments]);
 
   const creditColumns: Column<CreditRow>[] = useMemo(() => [
     {
@@ -171,7 +259,10 @@ export function BillingContent({
 
       {/* Summary cards */}
       <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
+        <Card
+          className={`cursor-pointer hover:bg-yellow-50 transition-colors ${statusFilter === "paid" ? "border-gold-400 bg-yellow-50" : ""}`}
+          onClick={() => setStatusFilter(statusFilter === "paid" ? null : "paid")}
+        >
           <CardContent className="pt-6">
             <p className="text-sm text-muted-foreground">
               {isTutor ? "Total Earned" : "Total Paid"}
@@ -179,21 +270,27 @@ export function BillingContent({
             <p className="text-2xl font-bold">{formatCurrency(totalPaid)}</p>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className={`cursor-pointer hover:bg-yellow-50 transition-colors ${statusFilter === "refunded" ? "border-gold-400 bg-yellow-50" : ""}`}
+          onClick={() => setStatusFilter(statusFilter === "refunded" ? null : "refunded")}
+        >
           <CardContent className="pt-6">
             <p className="text-sm text-muted-foreground">Total Refunded</p>
-            <p className="text-2xl font-bold text-orange-600">
+            <p className="text-2xl font-bold text-green-600">
               {formatCurrency(totalRefunded)}
             </p>
           </CardContent>
         </Card>
-        <Card>
+        <Card
+          className={`cursor-pointer hover:bg-yellow-50 transition-colors ${statusFilter === "credits" ? "border-gold-400 bg-yellow-50" : ""}`}
+          onClick={() => setStatusFilter(statusFilter === "credits" ? null : "credits")}
+        >
           <CardContent className="pt-6">
             <p className="text-sm text-muted-foreground">
-              {isTutor ? "Net Earnings" : "Credits Available"}
+              {isTutor || isSuperadmin ? "Net Earnings" : "Credits Available"}
             </p>
             <p className="text-2xl font-bold">
-              {formatCurrency(isTutor ? totalPaid - totalRefunded : totalCredits)}
+              {formatCurrency(isTutor || isSuperadmin ? totalPaid - totalRefunded : totalCredits)}
             </p>
           </CardContent>
         </Card>
@@ -203,35 +300,31 @@ export function BillingContent({
 
       {/* Payment history */}
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">
-          {isTutor ? "Payment History" : "Receipts"}
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">
+            {isTutor ? "Payment History" : "Ledger"}
+          </h2>
+          {selectedPayments.size > 0 && (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => setShowBulkDelete(true)}
+            >
+              <Trash2 className="mr-1.5 size-4" />
+              Delete {selectedPayments.size} Payment{selectedPayments.size !== 1 ? "s" : ""}
+            </Button>
+          )}
+        </div>
         <DataTable
           columns={paymentColumns}
-          data={payments}
+          data={filteredPayments}
           rowKey={(p) => p.id}
           onRowClick={(p) => setSelectedPayment(p)}
-          defaultSort={{ key: "date", direction: "desc" }}
+          rowClassName={(p) => selectedPayments.has(p.id) ? "bg-yellow-50" : ""}
+          defaultSort={{ key: "lesson_date", direction: "desc" }}
           emptyMessage="No payments yet."
         />
       </section>
-
-      {/* Refunds */}
-      {refunds.length > 0 && (
-        <>
-          <Separator />
-          <section className="space-y-3">
-            <h2 className="text-lg font-semibold">Refunds</h2>
-            <DataTable
-              columns={refundColumns}
-              data={refunds}
-              rowKey={(r) => r.id}
-              defaultSort={{ key: "date", direction: "desc" }}
-              emptyMessage="No refunds."
-            />
-          </section>
-        </>
-      )}
 
       {/* Credits (client only) */}
       {!isTutor && credits.length > 0 && (
@@ -259,6 +352,9 @@ export function BillingContent({
                 <DialogTitle>Payment Details</DialogTitle>
               </DialogHeader>
               <div className="space-y-3 text-sm">
+                {selectedPayment.lesson_id && (
+                  <DetailRow label="Booking ID" value={<span className="font-mono text-sm font-bold">{selectedPayment.lesson_id.slice(0, 8)}</span>} />
+                )}
                 <DetailRow label="Subject" value={selectedPayment.subject_name} />
                 <DetailRow label="Learner" value={selectedPayment.learner_name} />
                 {selectedPayment.tutor_name && (
@@ -284,11 +380,16 @@ export function BillingContent({
                 )}
                 <DetailRow
                   label="Status"
-                  value={
-                    <Badge variant="secondary" className={`text-xs ${statusColors[selectedPayment.status] || ""}`}>
-                      {selectedPayment.status.replace("_", " ")}
-                    </Badge>
-                  }
+                  value={(() => {
+                    const displayStatus = selectedPayment.lesson_status && selectedPayment.lesson_starts_at && selectedPayment.lesson_ends_at
+                      ? getLessonDisplayStatus(selectedPayment.lesson_status, selectedPayment.lesson_starts_at, selectedPayment.lesson_ends_at)
+                      : selectedPayment.lesson_status || selectedPayment.status;
+                    return (
+                      <Badge className={`text-xs border-0 ${lessonStatusColors[displayStatus] || "bg-secondary text-secondary-foreground"}`}>
+                        {getLessonStatusLabel(displayStatus)}
+                      </Badge>
+                    );
+                  })()}
                 />
                 <DetailRow
                   label="Payment Date"
@@ -303,13 +404,58 @@ export function BillingContent({
                     </span>
                   }
                 />
+                {selectedPayment.refund_amount_cents > 0 && (
+                  <DetailRow
+                    label="Credit"
+                    value={
+                      <span className="text-base font-medium text-green-600">
+                        +{formatCurrency(selectedPayment.refund_amount_cents)}
+                      </span>
+                    }
+                  />
+                )}
               </div>
             </>
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Bulk delete confirmation dialog */}
+      <Dialog open={showBulkDelete} onOpenChange={setShowBulkDelete}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {selectedPayments.size} Payment{selectedPayments.size !== 1 ? "s" : ""}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Are you sure you want to delete {selectedPayments.size} payment{selectedPayments.size !== 1 ? "s" : ""}? This action cannot be undone.
+          </p>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" size="sm" />}>
+              Cancel
+            </DialogClose>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleBulkDeletePayments}
+              disabled={bulkDeleting}
+            >
+              {bulkDeleting ? "Deleting…" : `Delete ${selectedPayments.size} Payment${selectedPayments.size !== 1 ? "s" : ""}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
+}
+
+function formatDateWithYear(date: Date | string): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  return d.toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {

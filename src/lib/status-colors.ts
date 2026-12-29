@@ -1,10 +1,38 @@
 export const lessonStatusColors: Record<string, string> = {
   confirmed: "bg-green-100 text-green-800",
-  completed: "bg-blue-100 text-blue-800",
+  in_progress: "bg-purple-100 text-purple-800",
+  completed: "bg-green-100 text-green-800",
   canceled: "bg-red-100 text-red-800",
   late_cancel: "bg-orange-100 text-orange-800",
   no_show: "bg-gray-100 text-gray-800",
 };
+
+/** Returns display status key — "in_progress" when the lesson is happening now */
+export function getLessonDisplayStatus(
+  status: string,
+  startsAt: string | Date,
+  endsAt: string | Date,
+): string {
+  if (status === "confirmed") {
+    const now = new Date();
+    if (now >= new Date(startsAt) && now <= new Date(endsAt)) return "in_progress";
+  }
+  return status;
+}
+
+const lessonStatusLabels: Record<string, string> = {
+  confirmed: "Booking confirmed",
+  in_progress: "Lesson in progress",
+  completed: "Lesson completed",
+  canceled: "Cancelled",
+  late_cancel: "Late cancellation",
+  no_show: "No show",
+};
+
+/** Returns human-readable label for a lesson display status */
+export function getLessonStatusLabel(displayStatus: string): string {
+  return lessonStatusLabels[displayStatus] ?? displayStatus.replace(/_/g, " ");
+}
 
 export const paymentStatusColors: Record<string, string> = {
   succeeded: "bg-green-100 text-green-800",
@@ -12,6 +40,14 @@ export const paymentStatusColors: Record<string, string> = {
   failed: "bg-red-100 text-red-800",
   refunded: "bg-blue-100 text-blue-800",
   partially_refunded: "bg-orange-100 text-orange-800",
+};
+
+export const paymentStatusLabels: Record<string, string> = {
+  succeeded: "Lesson completed",
+  pending: "Pending",
+  failed: "Failed",
+  refunded: "Canceled",
+  partially_refunded: "Partial refunded",
 };
 
 export const goalStatusColors: Record<string, string> = {

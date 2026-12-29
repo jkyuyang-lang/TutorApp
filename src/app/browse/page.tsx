@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { Button } from "@/components/ui/button";
+import { BookButton } from "@/components/book-button";
 import { Card, CardContent } from "@/components/ui/card";
 
 import { PublicShell } from "@/components/public-shell";
@@ -115,8 +116,17 @@ export default async function BrowsePage({
 
   const { data: profiles } = await supabase
     .from("profiles")
-    .select("id, full_name, avatar_url")
-    .in("id", profileIds);
+    .select("id, full_name, avatar_url, role")
+    .in("id", profileIds)
+    .in("role", ["tutor", "superadmin"]);
+
+  const activeProfileIds = new Set((profiles ?? []).map((p) => p.id));
+
+  // Filter out tutor_subjects from non-tutor profiles
+  activeTutorSubjects = activeTutorSubjects.filter((ts) => {
+    const pid = ((ts as AnyRow).tutors as AnyRow)?.profile_id as string;
+    return activeProfileIds.has(pid);
+  });
 
   const profileMap = new Map(
     (profiles ?? []).map((p) => [p.id, p])
@@ -194,9 +204,13 @@ export default async function BrowsePage({
                 <div className="flex flex-col sm:flex-row gap-6">
                   {/* Avatar + name + price */}
                   <div className="flex flex-col items-center sm:items-start gap-3 sm:w-48 shrink-0">
-                    <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-2xl font-bold text-primary">
-                      {initials}
-                    </div>
+                    {t.avatarUrl ? (
+                      <img src={t.avatarUrl} alt={t.fullName} className="h-20 w-20 rounded-full object-cover" />
+                    ) : (
+                      <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-2xl font-bold text-primary">
+                        {initials}
+                      </div>
+                    )}
                     <div className="text-center sm:text-left">
                       <h3 className="text-lg font-bold">{t.fullName}</h3>
                       {t.yearsExperience && (
@@ -256,9 +270,9 @@ export default async function BrowsePage({
 
                     {/* Actions */}
                     <div className="flex flex-wrap gap-3 pt-4">
-                      <Button render={<Link href={`/book?tutor_id=${t.slug || t.tutorId}&subject_id=${subject.id}`} />}>
+                      <BookButton href={`/book?tutor_id=${t.slug || t.tutorId}&subject_id=${subject.id}`}>
                         Book a lesson
-                      </Button>
+                      </BookButton>
                       <Button
                         variant="outline"
                         render={<Link href={`/tutor/${t.slug || t.tutorId}?subject=${subject.id}`} />}

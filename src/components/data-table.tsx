@@ -106,7 +106,7 @@ export function DataTable<T>({
             {columns.map((col) => (
               <th
                 key={col.key}
-                className={`px-4 py-3 font-medium ${alignClass(col.align)} ${
+                className={`px-2 py-1.5 font-medium ${alignClass(col.align)} ${
                   col.sortable ? "cursor-pointer select-none hover:text-foreground" : ""
                 } ${col.headerClassName ?? ""}`}
                 onClick={col.sortable ? () => handleSort(col.key) : undefined}
@@ -150,7 +150,7 @@ export function DataTable<T>({
                 {columns.map((col) => (
                   <td
                     key={col.key}
-                    className={`px-4 py-3 ${alignClass(col.align)} ${col.cellClassName ?? ""}`}
+                    className={`px-2 py-1.5 ${alignClass(col.align)} ${col.cellClassName ?? ""}`}
                   >
                     {col.render(row, index)}
                   </td>

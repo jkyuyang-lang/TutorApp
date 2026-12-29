@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/client";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,13 +26,15 @@ export default function ForgotPasswordPage() {
     setError(null);
     setLoading(true);
 
-    const supabase = createClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/settings`,
+    const res = await fetch("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
     });
 
-    if (error) {
-      setError(error.message);
+    if (!res.ok) {
+      const data = await res.json();
+      setError(data.error || "Failed to send reset email");
       setLoading(false);
       return;
     }
@@ -48,7 +50,8 @@ export default function ForgotPasswordPage() {
           <CardTitle>Check your email</CardTitle>
           <CardDescription>
             We sent a password reset link to <strong>{email}</strong>. The link
-            expires in 60 minutes.
+            expires in 60 minutes. If you don&apos;t see it in your inbox,
+            please check your spam or junk folder.
           </CardDescription>
         </CardHeader>
         <CardFooter>

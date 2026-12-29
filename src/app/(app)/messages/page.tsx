@@ -5,6 +5,8 @@ import { MessagesFilter } from "./messages-filter";
 import { ConversationCard } from "./conversation-card";
 import { EmptyState } from "@/components/empty-state";
 
+export const dynamic = "force-dynamic";
+
 export default async function MessagesPage({
   searchParams,
 }: {
@@ -73,7 +75,7 @@ export default async function MessagesPage({
   const { data: conversations } = await query;
 
   // Get unread counts, total counts, and last message per conversation
-  const convosWithDetails = await Promise.all(
+  const convosWithDetailsAll = await Promise.all(
     (conversations ?? []).map(async (conv) => {
       const [unreadRes, totalRes, lastMsgRes] = await Promise.all([
         supabase
@@ -118,9 +120,11 @@ export default async function MessagesPage({
     })
   );
 
+  const convosWithDetails = convosWithDetailsAll.filter((c) => c.totalCount > 0);
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Messages</h1>
         {isSuperadmin && allTutors.length > 0 && (
           <MessagesFilter tutors={allTutors} current={tutorFilterParam ?? "all"} />

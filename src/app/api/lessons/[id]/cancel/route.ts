@@ -42,40 +42,35 @@ export async function POST(
     return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
   }
 
-  // Only the booker or tutor can cancel
+  // Only the booker, tutor, or superadmin can cancel
   const tutorUserId = (lesson.tutors as unknown as { profiles: { user_id: string } })?.profiles?.user_id;
   const isTutor = user.id === tutorUserId;
   const isBooker = lesson.booked_by === profile.id;
+  const isSuperadmin = profile.role === "superadmin";
 
-  if (!isTutor && !isBooker) {
+  if (!isTutor && !isBooker && !isSuperadmin) {
     return NextResponse.json({ error: "Not authorized to cancel" }, { status: 403 });
   }
 
-  if (["canceled", "late_cancel", "completed"].includes(lesson.status)) {
+  if (["canceled", "late_cancel"].includes(lesson.status)) {
+    return NextResponse.json({ error: "Lesson cannot be canceled" }, { status: 400 });
+  }
+
+  if (lesson.status === "completed" && !is_reschedule) {
     return NextResponse.json({ error: "Lesson cannot be canceled" }, { status: 400 });
   }
 
   const policy = (lesson.tutors as unknown as { cancellation_policy: CancellationPolicy })
     ?.cancellation_policy;
 
-  // Check app-level refund period override
-  const { data: refundSetting } = await supabase
-    .from("app_settings")
-    .select("value")
-    .eq("key", "refund_period_hours")
-    .single();
-
-  const effectiveRefundHours = refundSetting?.value != null
-    ? Number(refundSetting.value)
-    : (policy?.full_refund_hours ?? 24);
-
   const lessonStart = new Date(lesson.starts_at);
   const now = new Date();
   const hoursUntilLesson = (lessonStart.getTime() - now.getTime()) / (1000 * 60 * 60);
 
-  // Determine cancel status using app-level refund period
+  // Use cancellation policy's full_refund_hours to determine late cancel
   // Reschedules are always treated as normal cancels (not late_cancel)
-  const isLateCancel = !is_reschedule && hoursUntilLesson < effectiveRefundHours;
+  const fullRefundHours = policy?.full_refund_hours ?? 24;
+  const isLateCancel = !is_reschedule && hoursUntilLesson < fullRefundHours;
   const newStatus = isLateCancel ? "late_cancel" : "canceled";
 
   // Update lesson
@@ -111,7 +106,7 @@ export async function POST(
           reason: "Tutor canceled: full refund",
         }
       : calculateRefund(
-          { ...policy, full_refund_hours: effectiveRefundHours },
+          policy,
           lessonStart,
           payment.amount_cents
         );

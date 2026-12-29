@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
-import { lessonStatusColors as statusColors } from "@/lib/status-colors";
+import { lessonStatusColors as statusColors, getLessonDisplayStatus, getLessonStatusLabel } from "@/lib/status-colors";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { LessonDetailsContent } from "@/components/lesson-details-content";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { MessageCircle, Paperclip, X } from "lucide-react";
 import { LoadingPlaceholder } from "@/components/loading-placeholder";
+import { calculateRefund, type CancellationPolicy } from "@/lib/refund-policy";
 
 interface Attachment {
   name: string;
@@ -78,9 +79,9 @@ export default function LessonDetailPage() {
         *,
         subjects(name),
         learners(full_name),
-        tutors(id, profile_id, meeting_link, profiles(full_name)),
+        tutors(id, profile_id, meeting_link, cancellation_policy, profiles(full_name)),
         lesson_notes(covered, homework, next_steps, status),
-        payments(amount_cents, status)
+        payments(amount_cents, status, refunds(amount_cents, reason))
       `)
       .eq("id", id)
       .single();
@@ -269,21 +270,35 @@ export default function LessonDetailPage() {
   const tutorProfile = tutorData?.profiles;
   const rawNotes = lesson.lesson_notes;
   const notes = Array.isArray(rawNotes) ? rawNotes as LessonNote[] : rawNotes ? [rawNotes as LessonNote] : [];
-  const payments = lesson.payments as { amount_cents: number; status: string }[] | null;
-  const payment = payments?.[0];
+  const payments = lesson.payments as { amount_cents: number; status: string; refunds?: { amount_cents: number; reason: string | null }[] }[] | null;
+  const rawPayment = payments?.[0];
+  const refundTotal = rawPayment?.refunds?.reduce((sum, r) => sum + r.amount_cents, 0) || 0;
+  const isCanceled = ["canceled", "late_cancel"].includes(lesson.status as string);
+  const cancellationPolicy = (lesson.tutors as { cancellation_policy?: CancellationPolicy })?.cancellation_policy;
+
+  let paymentRefundReason: string | null = rawPayment?.refunds?.[0]?.reason ?? null;
+  let paymentRefundCents = refundTotal;
+  let paymentChargeCents = refundTotal > 0 ? (rawPayment?.amount_cents ?? 0) - refundTotal : 0;
+
+  if (isCanceled && rawPayment && rawPayment.amount_cents > 0 && refundTotal === 0 && cancellationPolicy) {
+    const refundCalc = calculateRefund(cancellationPolicy, start, rawPayment.amount_cents);
+    paymentRefundReason = refundCalc.reason;
+    paymentRefundCents = refundCalc.refund_amount_cents;
+    paymentChargeCents = refundCalc.charge_amount_cents;
+  }
+
+  const payment = rawPayment ? {
+    amount_cents: rawPayment.amount_cents,
+    status: rawPayment.status,
+    refund_amount_cents: paymentRefundCents,
+    refund_reason: paymentRefundReason,
+    charge_amount_cents: paymentChargeCents,
+  } : undefined;
 
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Lesson details</h1>
-        <Badge
-          className={statusColors[lesson.status as string] || ""}
-          variant="secondary"
-        >
-          {(lesson.status as string).replace("_", " ")}
-        </Badge>
-      </div>
+      <h1 className="text-2xl font-bold">Lesson details</h1>
 
       <Tabs
         value={activeTab}
@@ -306,10 +321,11 @@ export default function LessonDetailPage() {
         <TabsContent value="details">
           <Card>
             <CardHeader>
-              <CardTitle>{(lesson.subjects as { name: string })?.name}</CardTitle>
+              <CardTitle><span className="font-normal">Booking ID: <span className="font-mono font-semibold">{(lesson.id as string).slice(0, 8)}</span></span></CardTitle>
             </CardHeader>
             <CardContent>
               <LessonDetailsContent
+                subjectName={(lesson.subjects as { name: string })?.name}
                 learnerName={(lesson.learners as { full_name: string })?.full_name}
                 tutorName={tutorProfile?.full_name}
                 startsAt={lesson.starts_at as string}
@@ -320,23 +336,23 @@ export default function LessonDetailPage() {
                 status={lesson.status as string}
                 payment={payment}
                 lessonNotes={notes}
-              />
+                cancelReason={lesson.cancel_reason as string | null}
+              >
+                {isUpcoming && meetingLink && lesson.status === "confirmed" && (
+                  canJoin ? (
+                    <Button className="w-full mt-1" size="md" render={<a href={meetingLink} target="_blank" rel="noopener noreferrer" />}>
+                      Join lesson
+                    </Button>
+                  ) : (
+                    <p className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground text-center">
+                      Join button will appear 15 minutes before the lesson starts.
+                    </p>
+                  )
+                )}
+              </LessonDetailsContent>
             </CardContent>
           </Card>
 
-          {canJoin && meetingLink && (
-            <Button className="w-full mt-4" size="md" render={<a href={meetingLink} target="_blank" rel="noopener noreferrer" />}>
-              Join lesson
-            </Button>
-          )}
-
-          {isUpcoming && !canJoin && meetingLink && lesson.status === "confirmed" && (
-            <Card className="mt-4">
-              <CardContent className="py-4 text-center text-sm text-muted-foreground">
-                Join button will appear 15 minutes before the lesson starts.
-              </CardContent>
-            </Card>
-          )}
 
           <div className="flex gap-3 mt-4">
             <Button variant="outline" size="md" render={<Link href="/lessons" />}>

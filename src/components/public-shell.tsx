@@ -105,7 +105,7 @@ export async function PublicShell({
               <div className="space-y-2 text-sm">
                 <Link href="/signup" className="block text-gold-100/60 hover:text-white transition-colors">Create account</Link>
                 <Link href="/login" className="block text-gold-100/60 hover:text-white transition-colors">Log in</Link>
-                <Link href="/inquiry" className="block text-gold-100/60 hover:text-white transition-colors">Send inquiry</Link>
+                <Link href="/inquiry" className="block text-gold-100/60 hover:text-white transition-colors">Support</Link>
               </div>
             </div>
           </div>

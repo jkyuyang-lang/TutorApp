@@ -48,7 +48,7 @@ export function calculateRefund(
       refund_pct: 100 - chargePct,
       refund_amount_cents: amountCents - chargeAmount,
       charge_amount_cents: chargeAmount,
-      reason: `No-show: ${chargePct}% charged`,
+      reason: `No-show — ${chargePct}% charged`,
     };
   }
 
@@ -61,7 +61,7 @@ export function calculateRefund(
       refund_pct: 100,
       refund_amount_cents: amountCents,
       charge_amount_cents: 0,
-      reason: `Canceled ${Math.floor(hoursUntilLesson)}h before lesson (>${policy.full_refund_hours}h): full refund`,
+      reason: `Canceled ${Math.floor(hoursUntilLesson)} hours before the lesson — full refund`,
     };
   }
 
@@ -72,7 +72,7 @@ export function calculateRefund(
     refund_pct: refundPct,
     refund_amount_cents: refundAmount,
     charge_amount_cents: amountCents - refundAmount,
-    reason: `Canceled ${Math.floor(hoursUntilLesson)}h before lesson (<${policy.full_refund_hours}h): ${refundPct}% refund`,
+    reason: `Canceled ${Math.floor(hoursUntilLesson)} hours before the lesson — ${refundPct}% refund`,
   };
 }
 

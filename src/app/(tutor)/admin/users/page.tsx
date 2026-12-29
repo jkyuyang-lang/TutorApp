@@ -386,13 +386,29 @@ export default function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">User management</h1>
         <Button onClick={openCreate}>Add user</Button>
       </div>
 
+      {/* Mobile: top dropdown */}
+      <div className="lg:hidden">
+        <Select value={activeTab || "_all"} onValueChange={(v) => { setActiveTab((v === "_all" ? "" : v) as RoleTab); setPage(1); }}>
+          <SelectTrigger className="w-full">
+            <SelectValue>{tabs.find((t) => t.key === activeTab)?.label} ({tabs.find((t) => t.key === activeTab)?.count})</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {tabs.map((t) => (
+              <SelectItem key={t.key || "_all"} value={t.key || "_all"}>
+                {t.label} ({t.count})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
       <div className="flex gap-8">
-        {/* Left sidebar filter nav */}
+        {/* Desktop: left sidebar filter nav */}
         <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
           {tabs.map((t) => (
             <button

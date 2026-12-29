@@ -29,7 +29,7 @@ export function ConversationCard(props: ConversationCardProps) {
 
   return (
     <Card
-      className={`transition-colors hover:bg-muted/50 cursor-pointer ${unreadCount > 0 ? "border-primary/30" : ""}`}
+      className={`bg-white transition-colors hover:bg-yellow-50 cursor-pointer ${unreadCount > 0 ? "border-primary/30" : ""}`}
       onClick={() => router.push(`/messages/${id}`)}
     >
       <CardContent className="flex items-center justify-between p-4">

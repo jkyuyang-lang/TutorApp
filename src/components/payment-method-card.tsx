@@ -48,6 +48,7 @@ function SetupForm({
   const stripe = useStripe();
   const elements = useElements();
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -69,12 +70,20 @@ function SetupForm({
       setError(setupError.message ?? "Failed to save card.");
       setSaving(false);
     } else {
+      setSaved(true);
       onSuccess();
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4 relative">
+      {saving && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-white/80">
+          <p className="text-sm text-muted-foreground">
+            {saved ? "Saving payment method..." : "Processing..."}
+          </p>
+        </div>
+      )}
       <PaymentElement
         options={{
           layout: "tabs",
@@ -135,10 +144,26 @@ export function PaymentMethodCard({ sectionId }: { sectionId?: string }) {
   }
 
   async function handleSuccess() {
+    // Keep the form area visible (shows "Saving payment method..." via SetupForm)
+    // Poll until Stripe finishes attaching the payment method
+    const prevCount = methods.length;
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const res = await fetch("/api/payment-methods");
+      if (res.ok) {
+        const data = await res.json();
+        if (data.paymentMethods.length > prevCount) {
+          setMethods(data.paymentMethods);
+          setAdding(false);
+          setClientSecret(null);
+          return;
+        }
+      }
+    }
+    // Fallback: load whatever we have and close the form
+    await loadMethods();
     setAdding(false);
     setClientSecret(null);
-    setLoading(true);
-    await loadMethods();
   }
 
   function handleCancel() {

@@ -73,9 +73,11 @@ export async function POST(req: Request) {
     .join("");
 
   // Send reply email with full conversation trail
+  const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL ?? "";
+  const replyTo = SUPPORT_EMAIL && SUPPORT_EMAIL !== inquiry.email ? [inquiry.email, SUPPORT_EMAIL] : [inquiry.email];
   await sendEmail({
-    to: inquiry.email,
-    subject: `Re: Your inquiry${inquiry.subject ? ` about ${inquiry.subject}` : ""}`,
+    to: replyTo.join(", "),
+    subject: `Re: Your inquiry${inquiry.subject ? ` about ${inquiry.subject}` : ""} [#${inquiry.id.slice(0, 8)}]`,
     html: `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
         <h2 style="color: #111; margin: 0 0 16px;">Reply from ${senderName}</h2>

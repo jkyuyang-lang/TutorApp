@@ -18,6 +18,7 @@ import { ChangePasswordForm } from "@/components/change-password-form";
 import { SectionNav } from "@/components/section-nav";
 import { TimeZonePicker } from "@/components/timezone-picker";
 import { CARRIER_OPTIONS } from "@/lib/carriers";
+import { AvatarUpload } from "@/components/avatar-upload";
 import { roleColors } from "@/lib/status-colors";
 import {
   DndContext,
@@ -284,11 +285,24 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
 
   // Tutor-level pricing state
   const [tutorId, setTutorId] = useState<string | null>(null);
+  const [profileId, setProfileId] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<string>("");
+  const [bookingRules, setBookingRules] = useState({
+    buffer_minutes: 10,
+    min_notice_hours: 12,
+    booking_window_days: 60,
+    max_lessons_per_day: null as number | null,
+  });
+  const [defaultBookingRules, setDefaultBookingRules] = useState<typeof bookingRules | null>(null);
+  const [bookingRulesSaving, setBookingRulesSaving] = useState(false);
+  const [bookingRulesMessage, setBookingRulesMessage] = useState<string | null>(null);
   const [selectedDurations, setSelectedDurations] = useState<number[]>([60]);
   const [pricePerHour, setPricePerHour] = useState("");
   const [pricingSaving, setPricingSaving] = useState(false);
   const [pricingMessage, setPricingMessage] = useState<string | null>(null);
+  const [commissionRateDisplay, setCommissionRateDisplay] = useState<number | null>(null);
+  const [defaultCommissionRate, setDefaultCommissionRate] = useState<number>(20);
+  const [commissionSaving, setCommissionSaving] = useState(false);
 
   // Locations state
   interface TutorLocation {
@@ -448,6 +462,7 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
       .single();
     if (!tutor) return;
 
+    setProfileId(profile.id);
     setUserRole(profile.role || "");
     setTutorTimeZone(profile.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone);
     setCalendarProvider(tutor.calendar_provider || "none");
@@ -475,6 +490,39 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
       email_alias: tutor.email_alias || "",
     });
     setTutorId(tutor.id);
+    setBookingRules({
+      buffer_minutes: tutor.buffer_minutes ?? 10,
+      min_notice_hours: tutor.min_notice_hours ?? 12,
+      booking_window_days: tutor.booking_window_days ?? 60,
+      max_lessons_per_day: tutor.max_lessons_per_day ?? null,
+    });
+
+    // Load default booking rules from app_settings, fall back to first tutor's values
+    const { data: defaultRulesSetting } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "default_booking_rules")
+      .single();
+    if (defaultRulesSetting?.value) {
+      try {
+        const parsed = typeof defaultRulesSetting.value === "string"
+          ? JSON.parse(defaultRulesSetting.value)
+          : defaultRulesSetting.value;
+        setDefaultBookingRules(parsed);
+      } catch { /* ignore */ }
+    }
+
+    // Load commission rate — tutor-specific override or platform default
+    const { data: commSetting } = await supabase
+      .from("app_settings")
+      .select("value")
+      .eq("key", "tutor_commission_rate")
+      .single();
+    const platformRate = commSetting?.value != null ? Number(commSetting.value) : 20;
+    setCommissionRateDisplay(
+      tutor.commission_rate != null ? Number(tutor.commission_rate) : platformRate
+    );
+    setDefaultCommissionRate(platformRate);
 
     // Load admin-enabled meeting platforms
     const { data: platformsSetting } = await supabase
@@ -918,12 +966,62 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
     await loadData();
   }
 
+  async function resetBookingRules() {
+    setBookingRulesSaving(true);
+    setBookingRulesMessage(null);
+    try {
+      const res = await fetch("/api/booking-rules/defaults");
+      const { defaults } = await res.json();
+      if (defaults) {
+        setBookingRules(defaults);
+        setDefaultBookingRules(defaults);
+        const supabase = createClient();
+        await supabase
+          .from("tutors")
+          .update({
+            buffer_minutes: defaults.buffer_minutes,
+            min_notice_hours: defaults.min_notice_hours,
+            booking_window_days: defaults.booking_window_days,
+            max_lessons_per_day: defaults.max_lessons_per_day,
+          })
+          .eq("id", tutorId!);
+        setBookingRulesMessage("Reset to admin defaults and saved!");
+      } else {
+        setBookingRulesMessage("Could not load admin defaults.");
+      }
+    } catch {
+      setBookingRulesMessage("Could not load admin defaults.");
+    }
+    setBookingRulesSaving(false);
+  }
+
+  async function saveBookingRules() {
+    if (!tutorId) return;
+    setBookingRulesSaving(true);
+    setBookingRulesMessage(null);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("tutors")
+      .update({
+        buffer_minutes: bookingRules.buffer_minutes,
+        min_notice_hours: bookingRules.min_notice_hours,
+        booking_window_days: bookingRules.booking_window_days,
+        max_lessons_per_day: bookingRules.max_lessons_per_day,
+      })
+      .eq("id", tutorId);
+    setBookingRulesMessage(error ? `Error: ${error.message}` : "Booking rules saved!");
+    setBookingRulesSaving(false);
+  }
+
+  const isTutor = !!tutorId;
+
   const sections = useMemo(() => {
     const s = [{ id: "personal-info", label: "Personal info" }];
-    if (userRole !== "superadmin") {
+    if (isTutor) {
       s.push(
         { id: "public-profile", label: "Public profile" },
         { id: "pricing", label: "Pricing" },
+        { id: "booking-rules", label: "Booking rules" },
         { id: "subjects", label: "Subjects" },
         { id: "calendar", label: "Calendar" },
         { id: "availability", label: "Availability" },
@@ -933,7 +1031,7 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
     if (!hidePersonalInfo && !hidePassword) s.push({ id: "password", label: "Password" });
     s.push({ id: "direct-deposit", label: "Direct deposit" });
     return s;
-  }, [userRole, hidePersonalInfo, hidePassword]);
+  }, [isTutor, hidePersonalInfo, hidePassword]);
 
   if (loading) {
     return <p className="py-12 text-center text-muted-foreground">Loading...</p>;
@@ -1060,6 +1158,12 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
         {!hidePersonalInfo && (
         <CollapsibleCard id="personal-info" title="Personal info" defaultOpen>
           <CardContent className="space-y-4">
+            {profileId && (
+              <AvatarUpload
+                profileId={profileId}
+                fullName={`${profileForm.first_name} ${profileForm.last_name}`.trim() || "Tutor"}
+              />
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label required>First name</Label>
@@ -1108,6 +1212,7 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
                     <SelectValue placeholder="Select carrier..." />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="">Select carrier</SelectItem>
                     {CARRIER_OPTIONS.map((c) => (
                       <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
                     ))}
@@ -1135,7 +1240,7 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
         </CollapsibleCard>
         )}
 
-        {userRole !== "superadmin" && (<>
+        {isTutor && (<>
         <CollapsibleCard
           id="public-profile"
           title="Public profile"
@@ -1429,6 +1534,62 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
                 </p>
               )}
             </div>
+
+            {commissionRateDisplay !== null && (
+              <>
+                <Separator />
+                <div className="space-y-1">
+                  <Label className="text-sm font-medium">Commission rate</Label>
+                  {targetProfileId ? (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        className="w-20"
+                        value={commissionRateDisplay}
+                        onChange={(e) => setCommissionRateDisplay(parseInt(e.target.value) || 0)}
+                      />
+                      <span className="text-sm text-muted-foreground">%</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={commissionSaving}
+                        onClick={async () => {
+                          setCommissionSaving(true);
+                          const supabase = createClient();
+                          await supabase
+                            .from("tutors")
+                            .update({ commission_rate: commissionRateDisplay })
+                            .eq("id", tutorId!);
+                          setCommissionSaving(false);
+                        }}
+                      >
+                        {commissionSaving ? "Saving..." : "Save"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          setCommissionRateDisplay(defaultCommissionRate);
+                          const supabase = createClient();
+                          await supabase
+                            .from("tutors")
+                            .update({ commission_rate: null })
+                            .eq("id", tutorId!);
+                        }}
+                      >
+                        Reset
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">{commissionRateDisplay}%</p>
+                  )}
+                </div>
+              </>
+            )}
+
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => loadData()}>
                 Cancel
@@ -1442,6 +1603,95 @@ export function TutorProfileContent({ targetProfileId, hideNav, hidePersonalInfo
               </Button>
             </div>
           </CardContent>
+        </CollapsibleCard>
+
+        <CollapsibleCard id="booking-rules" title="Booking rules" description={targetProfileId ? "Control how far in advance clients can book and scheduling constraints." : "These settings are managed by the admin."}>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Buffer between lessons (minutes)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="60"
+                  value={bookingRules.buffer_minutes}
+                  disabled={!targetProfileId}
+                  onChange={(e) =>
+                    setBookingRules({ ...bookingRules, buffer_minutes: parseInt(e.target.value) || 0 })
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Minimum notice (hours)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={bookingRules.min_notice_hours}
+                  disabled={!targetProfileId}
+                  onChange={(e) =>
+                    setBookingRules({ ...bookingRules, min_notice_hours: parseInt(e.target.value) || 0 })
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Booking window (days ahead)</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={bookingRules.booking_window_days}
+                  disabled={!targetProfileId}
+                  onChange={(e) =>
+                    setBookingRules({ ...bookingRules, booking_window_days: parseInt(e.target.value) || 60 })
+                  }
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Max lessons per day (blank = no limit)</Label>
+                <Input
+                  type="number"
+                  min="1"
+                  value={bookingRules.max_lessons_per_day ?? ""}
+                  disabled={!targetProfileId}
+                  onChange={(e) =>
+                    setBookingRules({
+                      ...bookingRules,
+                      max_lessons_per_day: e.target.value ? parseInt(e.target.value) : null,
+                    })
+                  }
+                />
+              </div>
+            </div>
+          </CardContent>
+          {targetProfileId && (
+            <>
+              <CardFooter className="flex items-center justify-between px-6 py-3">
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                    disabled={bookingRulesSaving}
+                    onClick={resetBookingRules}
+                  >
+                    Reset to defaults
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    Minimum notice controls how far in advance clients must book.
+                  </p>
+                </div>
+                <Button size="sm" type="button" onClick={saveBookingRules} disabled={bookingRulesSaving}>
+                  {bookingRulesSaving ? "Saving..." : "Save"}
+                </Button>
+              </CardFooter>
+              {bookingRulesMessage && (
+                <div className={`mx-6 mb-4 rounded-md px-3 py-2 text-sm ${
+                  bookingRulesMessage.startsWith("Error") ? "bg-destructive/10 text-destructive" : "bg-green-500/10 text-green-700"
+                }`}>
+                  {bookingRulesMessage}
+                </div>
+              )}
+            </>
+          )}
         </CollapsibleCard>
 
         {/* Subjects — grouped by category */}

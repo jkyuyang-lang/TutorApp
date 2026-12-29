@@ -72,7 +72,7 @@ function LoginForm() {
     } else if (profile.role === "tutor" || profile.role === "superadmin") {
       window.location.href = "/dashboard";
     } else {
-      window.location.href = "/lessons";
+      window.location.href = "/dashboard";
     }
   }
 

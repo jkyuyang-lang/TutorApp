@@ -16,7 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { User } from "@supabase/supabase-js";
 import { roleColors } from "@/lib/status-colors";
 
@@ -28,9 +28,9 @@ interface Profile {
 }
 
 const clientLinks = [
+  { href: "/dashboard", label: "Dashboard" },
   { href: "/lessons", label: "Lessons" },
   { href: "/messages", label: "Messages" },
-  { href: "/progress", label: "Progress" },
 ];
 
 const tutorLinks = [
@@ -38,7 +38,6 @@ const tutorLinks = [
   { href: "/tutor-lessons", label: "Lessons" },
   { href: "/clients", label: "Clients" },
   { href: "/messages", label: "Messages" },
-  { href: "/inbox", label: "Inbox" },
 ];
 
 const superadminLinks = [
@@ -55,6 +54,7 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
   const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
   const [unreadMessages, setUnreadMessages] = useState(0);
+  const [unreadInbox, setUnreadInbox] = useState(0);
 
   useEffect(() => {
     if (!transparent) return;
@@ -117,6 +117,15 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
     if (!profile) return;
     const supabase = createClient();
 
+    // Load unread inbox count for superadmins
+    if (profile.role === "superadmin") {
+      const { count } = await supabase
+        .from("inquiries")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "new");
+      setUnreadInbox(count ?? 0);
+    }
+
     // For tutors, find their tutor record to scope conversations
     // Superadmin sees all conversations
     let convos: { id: string }[] | null = null;
@@ -177,6 +186,11 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages" },
+        () => { loadUnread(); }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "inquiries" },
         () => { loadUnread(); }
       )
       .subscribe();
@@ -263,36 +277,39 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
             : "border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60"
       }`}
     >
-      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
-        <div className="flex items-center gap-12">
-          <Link href={profile?.role === "tutor" || profile?.role === "superadmin" ? "/dashboard" : "/"} className="flex items-center">
-            <img src={(isTransparentTop && !isTransparentDark) || mobileOpen ? "/logo-white.svg" : "/logo-color.svg"} alt="TutoringHive" className="h-6" />
-          </Link>
-          <nav className="hidden gap-4 md:flex">
-            {links.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className={`relative text-sm transition-colors ${
-                  isTransparentTop && !isTransparentDark
-                    ? pathname.startsWith(link.href)
-                      ? "text-white font-medium"
-                      : "text-white/70 hover:text-white"
-                    : pathname.startsWith(link.href)
-                      ? "text-foreground font-medium"
-                      : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {link.label}
-                {link.href === "/messages" && unreadMessages > 0 && (
-                  <span className="absolute -top-2 -right-4 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
-                    {unreadMessages > 99 ? "99+" : unreadMessages}
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
+        <Link href="/" className="flex items-center">
+          <img src={(isTransparentTop && !isTransparentDark) || mobileOpen ? "/logo-white.svg" : "/logo-color.svg"} alt="TutoringHive" className="h-[38px]" />
+        </Link>
+        <nav className="hidden items-center gap-6 md:flex">
+          {links.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className={`relative text-sm transition-colors ${
+                isTransparentTop && !isTransparentDark
+                  ? pathname.startsWith(link.href)
+                    ? "text-white font-medium"
+                    : "text-white/70 hover:text-white"
+                  : pathname.startsWith(link.href)
+                    ? "text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {link.label}
+              {link.href === "/messages" && unreadMessages > 0 && (
+                <span className="absolute -top-2 -right-4 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                  {unreadMessages > 99 ? "99+" : unreadMessages}
+                </span>
+              )}
+              {link.href === "/inbox" && unreadInbox > 0 && (
+                <span className="absolute -top-2 -right-4 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                  {unreadInbox > 99 ? "99+" : unreadInbox}
                   </span>
                 )}
               </Link>
             ))}
           </nav>
-        </div>
 
         <div className="flex items-center gap-3">
           <Button variant="ghost" size="sm" className={`relative ${isTransparentTop && !isTransparentDark ? "text-white hover:bg-white/10 hover:text-white" : ""}`} render={<Link href="/notifications" />}>
@@ -301,6 +318,7 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
           <DropdownMenu>
             <DropdownMenuTrigger openOnHover delay={0} render={<button type="button" className={`group flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${isTransparentTop && !isTransparentDark ? "text-white" : ""}`} />}>
               <Avatar className="h-7 w-7">
+                {profile?.avatar_url && <AvatarImage src={profile.avatar_url} alt={profile.full_name} />}
                 <AvatarFallback className={`text-xs transition-colors ${isTransparentTop && !isTransparentDark ? "bg-white/20 text-white group-hover:bg-white/30" : "bg-primary text-primary-foreground group-hover:bg-primary/80"}`}>{initials}</AvatarFallback>
               </Avatar>
               <span className={`hidden text-sm md:inline transition-colors ${isTransparentTop && !isTransparentDark ? "text-white/80 group-hover:text-white" : "text-muted-foreground group-hover:text-foreground"}`}>{profile?.full_name ? `${profile.full_name.split(" ")[0]} ${profile.full_name.split(" ").slice(1).map((n) => n[0]).join("").toUpperCase()}.` : ""}</span>
@@ -371,6 +389,11 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
               {link.href === "/messages" && unreadMessages > 0 && (
                 <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-bold text-destructive-foreground">
                   {unreadMessages > 99 ? "99+" : unreadMessages}
+                </span>
+              )}
+              {link.href === "/inbox" && unreadInbox > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-bold text-destructive-foreground">
+                  {unreadInbox > 99 ? "99+" : unreadInbox}
                 </span>
               )}
             </Link>

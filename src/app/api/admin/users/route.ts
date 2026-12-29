@@ -253,7 +253,7 @@ export async function PUT(req: NextRequest) {
   if (!auth) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const body = await req.json();
-  const { profile_id, full_name, role, phone, time_zone, password, status: userStatus } = body;
+  const { profile_id, full_name, role, phone, phone_carrier, time_zone, password, status: userStatus, commission_rate } = body;
 
   if (!profile_id) {
     return NextResponse.json({ error: "profile_id required" }, { status: 400 });
@@ -277,6 +277,7 @@ export async function PUT(req: NextRequest) {
   if (full_name) updates.full_name = full_name;
   if (role) updates.role = role;
   if (phone !== undefined) updates.phone = phone || null;
+  if (phone_carrier !== undefined) updates.phone_carrier = phone_carrier || null;
   if (time_zone) updates.time_zone = time_zone;
   if (userStatus && ["active", "inactive", "suspended"].includes(userStatus)) {
     updates.status = userStatus;
@@ -308,6 +309,21 @@ export async function PUT(req: NextRequest) {
         min_notice_hours: 12,
         booking_window_days: 60,
       });
+    }
+  }
+
+  // Update tutor commission rate if provided (commission_rate key present in body)
+  if ("commission_rate" in body) {
+    const { data: tutorRow } = await supabase
+      .from("tutors")
+      .select("id")
+      .eq("profile_id", profile_id)
+      .single();
+    if (tutorRow) {
+      await supabase
+        .from("tutors")
+        .update({ commission_rate: commission_rate ?? null })
+        .eq("id", tutorRow.id);
     }
   }
 

@@ -29,16 +29,30 @@ export default function InquiryPage() {
   const [tutorId, setTutorId] = useState<string | null>(null);
 
   useEffect(() => {
-    async function getTutor() {
+    async function init() {
       const supabase = createClient();
+
+      // Get tutor
       const { data } = await supabase
         .from("tutors")
         .select("id")
         .limit(1)
         .single();
       if (data) setTutorId(data.id);
+
+      // Prefill name/email if logged in
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        if (user.email) setEmail(user.email);
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("full_name")
+          .eq("user_id", user.id)
+          .single();
+        if (profile?.full_name) setName(profile.full_name);
+      }
     }
-    getTutor();
+    init();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -80,21 +94,17 @@ export default function InquiryPage() {
             Thanks for reaching out. The tutor will get back to you by email.
           </CardDescription>
         </CardHeader>
-        <CardFooter>
-          <Link href="/" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-blue-600">
-            Back to profile
-          </Link>
-        </CardFooter>
+        <CardFooter />
       </Card>
     );
   }
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Ask a question</CardTitle>
+      <CardHeader className="text-center">
+        <CardTitle>Support</CardTitle>
         <CardDescription>
-          Send a message before signing up. No account needed.
+          Have a question? Send us a message and we&apos;ll get back to you.
         </CardDescription>
       </CardHeader>
       <form onSubmit={handleSubmit}>
@@ -159,9 +169,6 @@ export default function InquiryPage() {
           <Button type="submit" className="w-full" disabled={loading || !tutorId}>
             {loading ? "Sending..." : "Send message"}
           </Button>
-          <Link href="/" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-blue-600">
-            Back to profile
-          </Link>
         </CardFooter>
       </form>
     </Card>

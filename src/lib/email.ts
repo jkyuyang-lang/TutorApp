@@ -26,6 +26,7 @@ interface SendEmailOptions {
   subject: string;
   html: string;
   from?: string;
+  replyTo?: string;
 }
 
 /**
@@ -38,20 +39,20 @@ export function tutorFromAddress(emailAlias: string | null, tutorName: string) {
   return `${tutorName} <${emailAlias}@${EMAIL_DOMAIN}>`;
 }
 
-export async function sendEmail({ to, subject, html, from }: SendEmailOptions) {
+export async function sendEmail({ to, subject, html, from, replyTo }: SendEmailOptions) {
   // In SMTP/Gmail mode, ignore custom `from` — Gmail only sends from the authenticated account
   if (useResend) {
-    return sendViaResend({ to, subject, html, from });
+    return sendViaResend({ to, subject, html, from, replyTo });
   }
   if (smtpTransport) {
-    return sendViaSmtp({ to, subject, html });
+    return sendViaSmtp({ to, subject, html, replyTo });
   }
 
   console.warn("[email] No email provider configured, skipping:", subject);
   return null;
 }
 
-async function sendViaResend({ to, subject, html, from }: SendEmailOptions) {
+async function sendViaResend({ to, subject, html, from, replyTo }: SendEmailOptions) {
   try {
     const { Resend } = await import("resend");
     const resend = new Resend(process.env.RESEND_API_KEY);
@@ -61,6 +62,7 @@ async function sendViaResend({ to, subject, html, from }: SendEmailOptions) {
       to,
       subject,
       html,
+      ...(replyTo ? { reply_to: replyTo } : {}),
     });
 
     if (error) {
@@ -74,7 +76,7 @@ async function sendViaResend({ to, subject, html, from }: SendEmailOptions) {
   }
 }
 
-async function sendViaSmtp({ to, subject, html }: SendEmailOptions) {
+async function sendViaSmtp({ to, subject, html, replyTo }: SendEmailOptions) {
   if (!smtpTransport) return null;
 
   try {
@@ -83,6 +85,7 @@ async function sendViaSmtp({ to, subject, html }: SendEmailOptions) {
       to,
       subject,
       html,
+      ...(replyTo ? { replyTo } : {}),
     });
     return { id: info.messageId };
   } catch (err) {
@@ -243,6 +246,22 @@ export function tutorApplicationStatusEmail(opts: {
       <h2 style="color: #111; margin: 0 0 16px;">${heading}</h2>
       <p style="color: #333; font-size: 15px; line-height: 1.5;">${body}</p>
       ${cta}
+    `),
+  };
+}
+
+export function resetPasswordEmail(opts: { resetUrl: string }) {
+  return {
+    subject: "Reset your TutoringHive password",
+    html: baseLayout(`
+      <h2 style="color: #111; margin: 0 0 16px;">Reset your password</h2>
+      <p style="color: #333; font-size: 15px; line-height: 1.5;">
+        We received a request to reset your password. Click the button below to choose a new one:
+      </p>
+      <a href="${opts.resetUrl}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 15px; font-weight: 600; margin-top: 8px;">Reset Password</a>
+      <p style="color: #888; font-size: 13px; margin-top: 24px;">
+        This link expires in 1 hour. If you didn't request this, you can safely ignore this email.
+      </p>
     `),
   };
 }

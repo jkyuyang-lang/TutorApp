@@ -41,7 +41,7 @@ export function PublicNav() {
       {/* Nav bar — z-[70] so it stays above the sliding panel */}
       <StickyNav>
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
-          <span className={`transition-opacity duration-300 ${open ? "opacity-0" : ""}`}><img src="/logo-white.svg" alt="TutoringHive" className="h-6" /></span>
+          <span className={`transition-opacity duration-300 ${open ? "opacity-0" : ""}`}><img src="/logo-white.svg" alt="TutoringHive" className="h-[38px]" /></span>
           <nav className="hidden items-center gap-8 md:flex">
             {navLinks.map((link) => (
               <a key={link.label} href={link.href} className="text-sm text-white/70 hover:text-white transition-colors">

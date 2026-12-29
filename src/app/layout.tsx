@@ -15,8 +15,22 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TutoringHive",
-  description: "Expert private tutoring — personalized one-on-one lessons designed to help you succeed.",
+  title: {
+    default: "TutoringHive — Find Expert Tutors for Any Subject",
+    template: "%s | TutoringHive",
+  },
+  description: "Find the right tutor for any subject. Personalized one-on-one sessions with qualified educators — flexible scheduling, progress tracking, and results you can see.",
+  keywords: ["tutoring", "online tutoring", "private tutor", "math tutor", "science tutor", "SAT prep", "academic help", "homework help", "one-on-one lessons"],
+  openGraph: {
+    type: "website",
+    siteName: "TutoringHive",
+    title: "TutoringHive — Find Expert Tutors for Any Subject",
+    description: "Personalized one-on-one sessions with qualified educators. Flexible scheduling, real progress tracking, and results you can see.",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

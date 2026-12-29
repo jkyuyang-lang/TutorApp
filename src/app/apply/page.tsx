@@ -225,7 +225,7 @@ export default function ApplyPage() {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="text-center">
         <CardTitle>Apply to Become a Tutor</CardTitle>
         <CardDescription>
           Join our team of expert tutors. Fill out the form below and we&apos;ll review your application.

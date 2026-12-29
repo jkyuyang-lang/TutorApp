@@ -160,7 +160,7 @@ export default function TutorApplicationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Tutor applications</h1>
         <div className="flex gap-2">
           {["all", "pending", "approved", "needs_more_info", "denied"].map((f) => (
@@ -192,7 +192,7 @@ export default function TutorApplicationsPage() {
 
       {/* Detail dialog */}
       <Dialog open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg">
           {selected && (
             <>
               <DialogHeader>

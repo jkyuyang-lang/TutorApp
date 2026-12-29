@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { Separator } from "@/components/ui/separator";
 import { formatLongDate, formatTimeRange, formatCurrency } from "@/lib/format";
+import { getLessonDisplayStatus, getLessonStatusLabel, lessonStatusColors } from "@/lib/status-colors";
+import { Badge } from "@/components/ui/badge";
 
 interface LessonNote {
   covered: string | null;
@@ -14,9 +16,13 @@ interface LessonNote {
 interface Payment {
   amount_cents: number;
   status: string;
+  refund_amount_cents?: number;
+  refund_reason?: string | null;
+  charge_amount_cents?: number;
 }
 
 export interface LessonDetailsData {
+  bookingId?: string;
   subjectName?: string;
   learnerName?: string;
   tutorName?: string;
@@ -34,34 +40,40 @@ export interface LessonDetailsData {
   showMeetingHelp?: boolean;
   /** Link to tutor's profile page */
   tutorHref?: string | null;
+  /** User-provided reason for cancellation */
+  cancelReason?: string | null;
+  /** Content rendered right after the payment/credit rows (e.g., join button) */
+  children?: React.ReactNode;
 }
 
 export function LessonDetailsContent({
+  bookingId,
   subjectName,
   learnerName,
   tutorName,
   startsAt,
   endsAt,
   format,
-  meetingLink,
   focusNotes,
   status,
   payment,
   lessonNotes,
   priceDollars,
-  showMeetingHelp,
+  cancelReason,
   tutorHref,
+  children,
 }: LessonDetailsData) {
   const publishedNote = lessonNotes?.find((n) => n.status === "published");
 
   return (
     <div className="space-y-3 text-sm">
+      {bookingId && <DetailRow label="Booking ID" value={<span className="font-mono font-semibold">{bookingId.slice(0, 8)}</span>} />}
       {subjectName && <DetailRow label="Subject" value={subjectName} />}
       {learnerName !== undefined && <DetailRow label="Learner" value={learnerName} />}
       {tutorName !== undefined && (
         tutorHref ? (
-          <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Tutor</span>
+          <div className="flex gap-4 text-sm">
+            <span className="text-muted-foreground w-28 shrink-0">Tutor</span>
             <Link href={tutorHref} className="font-medium capitalize text-primary underline underline-offset-4 hover:text-blue-600">
               {tutorName || "—"}
             </Link>
@@ -78,64 +90,74 @@ export function LessonDetailsContent({
         label="Time"
         value={formatTimeRange(startsAt, endsAt)}
       />
+      {status && (() => {
+        const displayStatus = getLessonDisplayStatus(status, startsAt, endsAt);
+        const label = getLessonStatusLabel(displayStatus);
+        return (
+          <div className="flex items-start gap-4 text-sm">
+            <span className="text-muted-foreground w-28 shrink-0">Status</span>
+            <Badge variant="secondary" className={`text-xs ${lessonStatusColors[displayStatus] || ""}`}>
+              {label}
+            </Badge>
+          </div>
+        );
+      })()}
+      {cancelReason && ["canceled", "late_cancel"].includes(status ?? "") && (
+        <DetailRow label="Cancel reason" value={cancelReason} />
+      )}
+      <DetailRow
+        label="Duration"
+        value={`${Math.round((new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60000)} min`}
+      />
       {format && <DetailRow label="Format" value={format} />}
 
-      {meetingLink && new Date(endsAt) > new Date() && (
-        <div className="space-y-2">
-          <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Meeting</span>
-            <a
-              href={meetingLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-lg border-2 border-gold-400 bg-gold-400/20 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gold-400/30"
-            >
-              {meetingLink.includes("meet.google")
-                ? "Join Google Meet ↗"
-                : meetingLink.includes("zoom")
-                  ? "Join Zoom ↗"
-                  : "Join Meeting ↗"}
-            </a>
-          </div>
-          {showMeetingHelp && (
-            <p className="text-xs text-muted-foreground">
-              Use this link to join your lesson. We recommend joining 15 minutes
-              early to make sure your audio, video, and internet connection are
-              working correctly.
-            </p>
-          )}
-        </div>
-      )}
 
       {payment && (
         <>
-          <div className="flex justify-between text-sm">
-            <span className="text-muted-foreground">Amount</span>
-            <span className="capitalize">
-              <span className="font-bold">
-                {formatCurrency(payment.amount_cents)}
-              </span>{" "}
-              — {payment.status}
+          <div className="flex gap-4 text-sm">
+            <span className="text-muted-foreground w-28 shrink-0">Amount</span>
+            <span className="font-bold">
+              {formatCurrency(payment.amount_cents)}
             </span>
           </div>
           {status &&
-            ["canceled", "late_cancel"].includes(status) && (
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Credit</span>
-                <span className="font-bold text-green-600">
-                  +{formatCurrency(payment.amount_cents)} —{" "}
-                  {status === "late_cancel" ? "Late Cancellation" : "Cancelled"}
-                </span>
+            ["canceled", "late_cancel"].includes(status) &&
+            (payment.refund_amount_cents ?? 0) > 0 && (
+              <div className="rounded-lg bg-muted/50 p-4 space-y-2">
+                <p className="text-sm font-medium">Refund details</p>
+                {payment.refund_reason && (
+                  <p className="text-sm text-muted-foreground">{payment.refund_reason}</p>
+                )}
+                <div className="flex justify-between text-sm">
+                  <span>Original payment</span>
+                  <span className="font-bold">{formatCurrency(payment.amount_cents)}</span>
+                </div>
+                <div className="flex justify-between text-sm font-medium">
+                  <span>Refund amount</span>
+                  <span className="font-bold text-green-600">
+                    +{formatCurrency(payment.refund_amount_cents!)}
+                  </span>
+                </div>
+                {(payment.charge_amount_cents ?? 0) > 0 && (
+                  <div className="flex justify-between text-sm">
+                    <span>Cancellation fee</span>
+                    <span className="font-bold text-destructive">
+                      {formatCurrency(payment.charge_amount_cents!)}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
         </>
       )}
 
+      {children}
+
       {focusNotes && (
         <>
           <Separator />
           <div className="text-sm">
-            <span className="text-muted-foreground">Focus notes: </span>
+            <span className="font-medium text-muted-foreground">Notes for tutor: </span>
             <span>{focusNotes}</span>
           </div>
         </>
@@ -175,8 +197,8 @@ export function LessonDetailsContent({
       )}
 
       {priceDollars != null && priceDollars > 0 && (
-        <div className="flex items-center justify-between border-t pt-3 mt-1">
-          <span className="font-medium">Total</span>
+        <div className="flex items-center gap-4 border-t pt-3 mt-1">
+          <span className="font-medium w-28 shrink-0">Total</span>
           <span className="text-xl font-bold">${priceDollars.toFixed(2)}</span>
         </div>
       )}
@@ -189,11 +211,11 @@ function DetailRow({
   value,
 }: {
   label: string;
-  value?: string | null;
+  value?: string | null | React.ReactNode;
 }) {
   return (
-    <div className="flex justify-between text-sm">
-      <span className="text-muted-foreground">{label}</span>
+    <div className="flex gap-4 text-sm">
+      <span className="text-muted-foreground w-28 shrink-0">{label}</span>
       <span className="font-medium capitalize">{value || "—"}</span>
     </div>
   );

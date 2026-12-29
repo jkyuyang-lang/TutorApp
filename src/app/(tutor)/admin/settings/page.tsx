@@ -179,9 +179,6 @@ export default function AdminSettingsPage() {
   const searchParams = useSearchParams();
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [refundHours, setRefundHours] = useState(3);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
 
   // Policies state
   const [policySettings, setPolicySettings] = useState<{
@@ -193,6 +190,11 @@ export default function AdminSettingsPage() {
   } | null>(null);
   const [policySaving, setPolicySaving] = useState(false);
   const [policyMessage, setPolicyMessage] = useState<string | null>(null);
+
+  // Booking mode state
+  const [bookingMode, setBookingMode] = useState<"single" | "multi">("multi");
+  const [bookingModeSaving, setBookingModeSaving] = useState(false);
+  const [bookingModeMessage, setBookingModeMessage] = useState<string | null>(null);
 
   // Commission rate state
   const [commissionRate, setCommissionRate] = useState(20);
@@ -272,7 +274,6 @@ export default function AdminSettingsPage() {
       ]);
       const data = await settingsRes.json();
       if (settingsRes.ok && data.settings) {
-        setRefundHours(data.settings.refund_period_hours ?? 3);
         setMeetingPlatforms((data.settings.meeting_platforms as string[]) ?? []);
         setZoomLink((data.settings.zoom_meeting_link as string) ?? "");
         setZoomConfigured(!!data.zoom_api_configured);
@@ -281,6 +282,7 @@ export default function AdminSettingsPage() {
         const pm = data.settings.payment_methods as Record<string, string> | null;
         if (pm) setPmForm({ zelle: pm.zelle || "", venmo: pm.venmo || "", paypal: pm.paypal || "" });
         if (data.settings.tutor_commission_rate != null) setCommissionRate(data.settings.tutor_commission_rate as number);
+        if (data.settings.booking_mode) setBookingMode(data.settings.booking_mode as "single" | "multi");
       }
       const policyData = await policiesRes.json();
       if (policiesRes.ok && policyData.policies) {
@@ -331,26 +333,36 @@ export default function AdminSettingsPage() {
     loadSubjects();
   }, [authorized, loadSubjects]);
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setMessage(null);
+  // Save booking rules only (buffer, notice, window, max lessons)
+  const [bookingRulesSaving, setBookingRulesSaving] = useState(false);
+  const [bookingRulesMessage, setBookingRulesMessage] = useState<string | null>(null);
 
-    const res = await fetch("/api/admin/settings", {
+  async function handleBookingRulesSave() {
+    if (!policySettings) return;
+    setBookingRulesSaving(true);
+    setBookingRulesMessage(null);
+
+    const res = await fetch("/api/admin/policies", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: "refund_period_hours", value: refundHours }),
+      body: JSON.stringify({
+        buffer_minutes: policySettings.buffer_minutes,
+        min_notice_hours: policySettings.min_notice_hours,
+        booking_window_days: policySettings.booking_window_days,
+        max_lessons_per_day: policySettings.max_lessons_per_day,
+      }),
     });
 
-    if (res.ok) {
-      setMessage("Settings saved.");
+    const data = await res.json();
+    if (!res.ok) {
+      setBookingRulesMessage(`Error: ${data.error || "Failed to save."}`);
     } else {
-      const data = await res.json();
-      setMessage(`Error: ${data.error}`);
+      setBookingRulesMessage("Booking rules saved and applied to all tutors.");
     }
-    setSaving(false);
+    setBookingRulesSaving(false);
   }
 
+  // Save cancellation policy only
   async function handlePolicySave() {
     if (!policySettings) return;
     setPolicySaving(true);
@@ -359,14 +371,20 @@ export default function AdminSettingsPage() {
     const res = await fetch("/api/admin/policies", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(policySettings),
+      body: JSON.stringify({
+        cancellation_policy: policySettings.cancellation_policy,
+      }),
     });
 
     const data = await res.json();
     if (!res.ok) {
       setPolicyMessage(`Error: ${data.error || "Failed to save policies."}`);
     } else {
-      setPolicyMessage("Policies saved and applied to all tutors.");
+      // Also backfill refund records for existing canceled lessons
+      const backfillRes = await fetch("/api/admin/backfill-refunds", { method: "POST" });
+      const backfillData = await backfillRes.json();
+      const backfillInfo = backfillData.created > 0 ? ` Updated ${backfillData.created} refund record(s).` : "";
+      setPolicyMessage(`Cancellation policy saved.${backfillInfo}`);
     }
     setPolicySaving(false);
   }
@@ -603,7 +621,7 @@ export default function AdminSettingsPage() {
       );
     }
     s.push(
-      { id: "refund-policy", label: "Refund policy" },
+      { id: "refunds", label: "Refunds" },
       { id: "payment-methods", label: "Payment methods" },
       { id: "meeting-platforms", label: "Meeting platforms" },
       { id: "subject-catalog", label: "Subject catalog" },
@@ -640,7 +658,7 @@ export default function AdminSettingsPage() {
             </div>
           )}
 
-          <CollapsibleCard id="booking-rules" title="Booking rules" description="Control how clients book lessons. These settings apply to all tutors." defaultOpen>
+          <CollapsibleCard id="booking-rules" title="Booking rules" description="Default booking rules applied to all tutors. Tutors can customize their own, and reset to these defaults." defaultOpen>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
@@ -696,42 +714,73 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
               <div className="space-y-2 max-w-xs">
-                <Label required>Tutor commission rate (%)</Label>
+                <Label>Booking mode</Label>
                 <div className="flex items-center gap-3">
-                  <Input
-                    type="number"
-                    min="0"
-                    max="100"
-                    required
-                    value={commissionRate}
-                    onChange={(e) => setCommissionRate(parseInt(e.target.value) || 0)}
-                  />
-                  <Button
+                  <button
                     type="button"
-                    size="sm"
-                    disabled={commissionSaving}
-                    onClick={async () => {
-                      setCommissionSaving(true);
-                      setCommissionMessage(null);
-                      await fetch("/api/admin/settings", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ key: "tutor_commission_rate", value: commissionRate }),
-                      });
-                      setCommissionSaving(false);
-                      setCommissionMessage("Saved!");
-                      setTimeout(() => setCommissionMessage(null), 2000);
-                    }}
+                    onClick={() => setBookingMode(bookingMode === "single" ? "multi" : "single")}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                      bookingMode === "single" ? "bg-primary" : "bg-muted"
+                    }`}
                   >
-                    {commissionSaving ? "Saving..." : "Save"}
-                  </Button>
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                        bookingMode === "single" ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                  <span className="text-sm font-medium">{bookingMode === "single" ? "Single tutor" : "Multiple tutors"}</span>
                 </div>
-                {commissionMessage && <p className="text-sm text-green-600">{commissionMessage}</p>}
+                <p className="text-xs text-muted-foreground">
+                  Single tutor mode skips tutor selection during booking — students go directly to picking a time slot.
+                </p>
+                {bookingModeMessage && (
+                  <p className={`text-xs ${bookingModeMessage.startsWith("Error") ? "text-destructive" : "text-green-600"}`}>{bookingModeMessage}</p>
+                )}
+              </div>
+              <div className="space-y-2 max-w-xs">
+                <Label required>Tutor commission rate (%)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  required
+                  className="max-w-[120px]"
+                  value={commissionRate}
+                  onChange={(e) => setCommissionRate(parseInt(e.target.value) || 0)}
+                />
                 <p className="text-xs text-muted-foreground">
                   Percentage of each lesson payment retained by the platform. Tutors receive the remainder.
                 </p>
               </div>
             </CardContent>
+            {bookingRulesMessage && (
+              <div className={`mx-6 mb-2 rounded-md px-3 py-2 text-sm ${
+                bookingRulesMessage.startsWith("Error") ? "bg-destructive/10 text-destructive" : "bg-green-500/10 text-green-700"
+              }`}>
+                {bookingRulesMessage}
+              </div>
+            )}
+            <CardFooter className="justify-end">
+              <Button size="sm" onClick={async () => {
+                await handleBookingRulesSave();
+                await Promise.all([
+                  fetch("/api/admin/settings", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ key: "tutor_commission_rate", value: commissionRate }),
+                  }),
+                  fetch("/api/admin/settings", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ key: "booking_mode", value: bookingMode }),
+                  }),
+                ]);
+                setBookingRulesMessage("Booking rules, commission rate, and booking mode saved.");
+              }} disabled={bookingRulesSaving}>
+                {bookingRulesSaving ? "Saving..." : "Save"}
+              </Button>
+            </CardFooter>
           </CollapsibleCard>
 
           <CollapsibleCard
@@ -865,52 +914,17 @@ export default function AdminSettingsPage() {
         </>
       )}
 
-      {/* Refund Period */}
-      <CollapsibleCard id="refund-policy" title="Refund policy" description="Set the minimum hours before a lesson that a student can cancel and receive a full refund.">
+      {/* Refunds */}
+      <CollapsibleCard id="refunds" title="Refunds" description="Issue and view refunds for payments.">
         <CardContent>
-          <form onSubmit={handleSave} className="space-y-4">
-            {message && (
-              <div
-                className={`rounded-md p-3 text-sm ${
-                  message.startsWith("Error")
-                    ? "bg-destructive/10 text-destructive"
-                    : "bg-green-500/10 text-green-700"
-                }`}
-              >
-                {message}
-              </div>
-            )}
-            <div className="space-y-2">
-              <Label htmlFor="refund-hours" required>Full refund cutoff (hours before lesson)</Label>
-              <div className="flex items-center gap-3">
-                <Input
-                  id="refund-hours"
-                  type="number"
-                  min={0}
-                  max={168}
-                  step={0.5}
-                  required
-                  value={refundHours}
-                  onChange={(e) => setRefundHours(parseFloat(e.target.value) || 0)}
-                  className="max-w-32"
-                />
-                <span className="text-sm text-muted-foreground">
-                  hours before lesson start
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Default: 3 hours. Students canceling after this cutoff will be charged a late-cancel fee.
-              </p>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" size="sm" render={<Link href="/admin/refunds" />}>
-                Issue refunds
-              </Button>
-              <Button type="submit" size="sm" disabled={saving}>
-                {saving ? "Saving..." : "Save"}
-              </Button>
-            </div>
-          </form>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" render={<Link href="/admin/refunds" />}>
+              View refunds
+            </Button>
+            <Button type="button" size="sm" render={<Link href="/admin/refunds" />}>
+              Issue refunds
+            </Button>
+          </div>
         </CardContent>
       </CollapsibleCard>
 
@@ -961,7 +975,7 @@ export default function AdminSettingsPage() {
                   if (pmForm.venmo.trim()) info.venmo = pmForm.venmo.trim();
                   if (pmForm.paypal.trim()) info.paypal = pmForm.paypal.trim();
                   await fetch("/api/admin/settings", {
-                    method: "POST",
+                    method: "PUT",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ key: "payment_methods", value: info }),
                   });

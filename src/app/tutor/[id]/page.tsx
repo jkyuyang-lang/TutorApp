@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/admin";
 import { Button } from "@/components/ui/button";
+import { BackButton } from "@/components/back-button";
+import { BookButton } from "@/components/book-button";
 import { PublicShell } from "@/components/public-shell";
 import { HowItWorks, type HowItWorksStep } from "@/components/how-it-works";
 
@@ -98,7 +100,15 @@ export default async function TutorPublicProfilePage({
     .split(" ")
     .map((n: string) => n[0])
     .join("");
-  const defaultSubjectId = subjectParam || (subjects.length === 1 ? subjects[0].subjects.id : null);
+  // Resolve subject param (may be a name from browse page or a UUID) to the actual subjects.id
+  const defaultSubjectId = (() => {
+    if (!subjectParam) return subjects.length === 1 ? subjects[0].subjects.id : null;
+    // If it's a UUID, use directly
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(subjectParam)) return subjectParam;
+    // Otherwise match by name
+    const match = subjects.find((ts) => ts.subjects.name === subjectParam);
+    return match?.subjects.id ?? (subjects.length === 1 ? subjects[0].subjects.id : null);
+  })();
   const bookUrl = `/book?tutor_id=${tutor.slug || tutor.id}${defaultSubjectId ? `&subject_id=${defaultSubjectId}` : ""}`;
 
   // Load editable content from site_content (edited on home page)
@@ -138,13 +148,20 @@ export default async function TutorPublicProfilePage({
         {/* HERO — Profile + Book CTA                                    */}
         {/* ============================================================ */}
         <section className="bg-white border-b">
+          <div className="mx-auto max-w-6xl px-4 pt-6 sm:px-6">
+            <BackButton />
+          </div>
           <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
             <div className="flex flex-col sm:flex-row gap-8">
               {/* Left: avatar + stats */}
               <div className="flex flex-col items-center sm:items-start gap-4 sm:w-56 shrink-0">
-                <div className="flex h-28 w-28 items-center justify-center rounded-full bg-primary/10 text-4xl font-bold text-primary">
-                  {initials}
-                </div>
+                {profile.avatar_url ? (
+                  <img src={profile.avatar_url} alt={profile.full_name} className="h-28 w-28 rounded-full object-cover" />
+                ) : (
+                  <div className="flex h-28 w-28 items-center justify-center rounded-full bg-primary/10 text-4xl font-bold text-primary">
+                    {initials}
+                  </div>
+                )}
                 <div className="text-center sm:text-left">
                   <h1 className="text-2xl font-bold">{profile.full_name}</h1>
                   {tutor.years_experience && (
@@ -158,9 +175,9 @@ export default async function TutorPublicProfilePage({
                     </p>
                   )}
                 </div>
-                <Button size="md" className="w-full sm:w-auto" render={<Link href={bookUrl} />}>
+                <BookButton size="md" className="w-full sm:w-auto" href={bookUrl}>
                   Book a lesson
-                </Button>
+                </BookButton>
               </div>
 
               {/* Right: bio + details in label/content rows */}
@@ -224,7 +241,7 @@ export default async function TutorPublicProfilePage({
                         <span className="w-28 shrink-0 text-sm font-medium text-gold-400 pt-0.5">{category}</span>
                         <div className="flex-1 flex flex-wrap gap-x-8 gap-y-1">
                           {catSubjects.map((ts) => (
-                            <Link key={ts.id} href={`${bookUrl}&subject_id=${ts.subjects.id}`} className="text-sm text-white hover:text-gold-400 transition-colors underline-offset-2 hover:underline">
+                            <Link key={ts.id} href={`/book?tutor_id=${tutor.slug || tutor.id}&subject_id=${ts.subjects.id}`} className="text-sm text-white hover:text-gold-400 transition-colors underline-offset-2 hover:underline">
                               {ts.subjects.name}
                             </Link>
                           ))}
@@ -298,9 +315,9 @@ export default async function TutorPublicProfilePage({
             <p className="text-primary-foreground/80 max-w-xl mx-auto">
               Pick a subject, choose a time, and start learning. No commitments required.
             </p>
-            <Button size="lg" className="bg-gold-400 text-navy-900 hover:bg-gold-300" render={<Link href={bookUrl} />}>
+            <BookButton size="lg" className="bg-gold-400 text-navy-900 hover:bg-gold-300" href={bookUrl}>
               Book a lesson
-            </Button>
+            </BookButton>
           </div>
         </section>
 

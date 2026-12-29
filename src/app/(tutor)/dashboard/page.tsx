@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,10 @@ import { calculateRefund, type CancellationPolicy } from "@/lib/refund-policy";
 import { MessageCircle, Paperclip, Trash2, X, Calendar, List } from "lucide-react";
 import Link from "next/link";
 import { LoadingPlaceholder } from "@/components/loading-placeholder";
+import { LessonDetailModal } from "@/components/lesson-detail-modal";
 import { DataTable, type Column } from "@/components/data-table";
+import { lessonStatusColors, getLessonDisplayStatus, getLessonStatusLabel } from "@/lib/status-colors";
+import { formatCurrency, formatTimeRange } from "@/lib/format";
 
 type View = "today" | "upcoming" | "inquiries" | "notes" | "earnings" | null;
 type LessonDisplayMode = "list" | "calendar";
@@ -46,7 +50,8 @@ interface Lesson {
   subjects: { name: string } | null;
   learners: { full_name: string } | null;
   tutors: { profile_id: string; meeting_link: string | null; profiles: { full_name: string } } | null;
-  payments: { amount_cents: number; status: string }[] | null;
+  payments: { amount_cents: number; status: string; created_at: string; refunds?: { amount_cents: number; created_at: string }[] }[] | null;
+  lesson_notes: { id: string; covered: string | null; homework: string | null; next_steps: string | null; status: string }[] | null;
 }
 
 interface ChatMessage {
@@ -87,6 +92,7 @@ interface Payment {
   status: string;
   created_at: string;
   lessons: { starts_at: string; ends_at: string; status: string; cancel_reason: string | null; rescheduled_to: string | null; booked_by: string; subjects: { name: string } | null; learners: { full_name: string } | null; tutors: { profile_id: string; profiles: { full_name: string } } | null } | null;
+  refunds?: { amount_cents: number; created_at: string }[];
 }
 
 interface TutorOption {
@@ -95,6 +101,7 @@ interface TutorOption {
 }
 
 export default function TutorDashboardPage() {
+  const router = useRouter();
   const [tutorId, setTutorId] = useState<string | null>(null);
   const [cancellationPolicy, setCancellationPolicy] = useState<CancellationPolicy | null>(null);
   const [profileId, setProfileId] = useState<string | null>(null);
@@ -133,16 +140,23 @@ export default function TutorDashboardPage() {
   const [earningsFrom, setEarningsFrom] = useState<string>("");
   const [earningsTo, setEarningsTo] = useState<string>("");
 
-  // Edit modal
+  // Edit modal (for non-lesson types: inquiries, notes, payments)
   const [editItem, setEditItem] = useState<Record<string, unknown> | null>(null);
   const [editType, setEditType] = useState<View>(null);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [modalTab, setModalTab] = useState<ModalTab>("details");
 
+  // Lesson detail modal (uses shared LessonDetailModal component)
+  const [dashboardLessonId, setDashboardLessonId] = useState<string | null>(null);
+
   // Bulk selection & delete
   const [selectedLessons, setSelectedLessons] = useState<Set<string>>(new Set());
+  const [selectedEarnings, setSelectedEarnings] = useState<Set<string>>(new Set());
+  const [selectedInquiries, setSelectedInquiries] = useState<Set<string>>(new Set());
+  const [selectedNotes, setSelectedNotes] = useState<Set<string>>(new Set());
   const [showBulkDelete, setShowBulkDelete] = useState(false);
+  const [bulkDeleteType, setBulkDeleteType] = useState<"lessons" | "earnings" | "inquiries" | "notes">("lessons");
   const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // Chat state
@@ -154,6 +168,13 @@ export default function TutorDashboardPage() {
   const [chatAttachments, setChatAttachments] = useState<File[]>([]);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Lesson notes state for lesson detail modal
+  const [noteText, setNoteText] = useState("");
+  const [noteHomework, setNoteHomework] = useState("");
+  const [noteNextSteps, setNoteNextSteps] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteMessage, setNoteMessage] = useState<string | null>(null);
 
   // Unread message counts per lesson_id
   const [unreadCounts, setUnreadCounts] = useState<Map<string, number>>(new Map());
@@ -224,7 +245,7 @@ export default function TutorDashboardPage() {
     let inqQ = supabase.from("inquiries").select("id", { count: "exact", head: true }).eq("status", "new");
     let notesDraftQ = supabase.from("lesson_notes").select("id", { count: "exact", head: true }).eq("status", "draft");
     let noNotesQ = supabase.from("lessons").select("id", { count: "exact", head: true }).eq("status", "completed");
-    let paymentsQ = supabase.from("payments").select("amount_cents")
+    let paymentsQ = supabase.from("payments").select("amount_cents, lessons!inner(status, cancel_reason)")
       .in("status", ["succeeded", "partially_refunded"]).gte("created_at", monthStart.toISOString());
 
     if (isSuperadmin) {
@@ -253,7 +274,12 @@ export default function TutorDashboardPage() {
     setWeekCount(upcomingRes.count ?? 0);
     setInquiryCount(inqRes.count ?? 0);
     setNotesDueCount((notesDraftRes.count ?? 0) + (noNotesRes.count ?? 0));
-    setMonthEarnings((paymentsRes.data ?? []).reduce((sum, p) => sum + p.amount_cents, 0));
+    setMonthEarnings((paymentsRes.data ?? []).filter((p: { amount_cents: number; lessons: { status: string; cancel_reason: string | null } }) => {
+      const ls = p.lessons;
+      // Exclude canceled/late_cancel UNLESS it was a reschedule
+      if (["canceled", "late_cancel"].includes(ls.status) && ls.cancel_reason !== "Rescheduled") return false;
+      return true;
+    }).reduce((sum: number, p: { amount_cents: number }) => sum + p.amount_cents, 0));
 
     // Tutor applications count (superadmin only)
     if (isSuperadmin) {
@@ -334,7 +360,7 @@ export default function TutorDashboardPage() {
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     const effectiveTutor = getEffectiveTutorId();
-    const lessonSelect = "id, starts_at, ends_at, status, format, focus_notes, meeting_link, cancel_reason, booked_by, subjects(name), learners(full_name), tutors(profile_id, meeting_link, profiles(full_name)), payments(amount_cents, status)";
+    const lessonSelect = "id, starts_at, ends_at, status, format, focus_notes, meeting_link, cancel_reason, booked_by, subjects(name), learners(full_name), tutors(profile_id, meeting_link, profiles(full_name)), payments(amount_cents, status, created_at, refunds(amount_cents, created_at)), lesson_notes(id, covered, homework, next_steps, status)";
 
     if (view === "today") {
       let q = supabase.from("lessons").select(lessonSelect)
@@ -392,7 +418,7 @@ export default function TutorDashboardPage() {
     const effectiveTutor = getEffectiveTutorId();
     let query = supabase
       .from("payments")
-      .select("id, amount_cents, status, created_at, lessons(starts_at, ends_at, status, cancel_reason, rescheduled_to, booked_by, subjects(name), learners(full_name), tutors(profile_id, profiles(full_name)))")
+      .select("id, amount_cents, status, created_at, lessons(starts_at, ends_at, status, cancel_reason, rescheduled_to, booked_by, subjects(name), learners(full_name), tutors(profile_id, profiles(full_name))), refunds(amount_cents, created_at)")
       .in("status", ["succeeded", "partially_refunded", "refunded"])
       .gte("created_at", fromDate)
       .order("created_at", { ascending: false });
@@ -466,7 +492,108 @@ export default function TutorDashboardPage() {
     setShowBulkDelete(false);
   }
 
+  // Earnings selection
+  function toggleEarningSelect(id: string) {
+    setSelectedEarnings((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleAllEarnings() {
+    if (selectedEarnings.size === payments.length && payments.length > 0) {
+      setSelectedEarnings(new Set());
+    } else {
+      setSelectedEarnings(new Set(payments.map((e) => e.id)));
+    }
+  }
+  async function handleBulkDeleteEarnings() {
+    if (selectedEarnings.size === 0) return;
+    setBulkDeleting(true);
+    const supabase = createClient();
+    await supabase.from("payments").delete().in("id", Array.from(selectedEarnings));
+    setPayments((prev) => prev.filter((e) => !selectedEarnings.has(e.id)));
+    setSelectedEarnings(new Set());
+    setBulkDeleting(false);
+    setShowBulkDelete(false);
+  }
+
+  // Inquiry selection
+  function toggleInquirySelect(id: string) {
+    setSelectedInquiries((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleAllInquiries() {
+    if (selectedInquiries.size === inquiries.length && inquiries.length > 0) {
+      setSelectedInquiries(new Set());
+    } else {
+      setSelectedInquiries(new Set(inquiries.map((i) => i.id)));
+    }
+  }
+  async function handleBulkDeleteInquiries() {
+    if (selectedInquiries.size === 0) return;
+    setBulkDeleting(true);
+    const supabase = createClient();
+    await supabase.from("inquiries").delete().in("id", Array.from(selectedInquiries));
+    setInquiries((prev) => prev.filter((i) => !selectedInquiries.has(i.id)));
+    setSelectedInquiries(new Set());
+    setBulkDeleting(false);
+    setShowBulkDelete(false);
+  }
+
+  // Notes selection
+  function toggleNoteSelect(id: string) {
+    setSelectedNotes((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function toggleAllNotes() {
+    if (selectedNotes.size === notes.length && notes.length > 0) {
+      setSelectedNotes(new Set());
+    } else {
+      setSelectedNotes(new Set(notes.map((n) => n.id)));
+    }
+  }
+  async function handleBulkDeleteNotes() {
+    if (selectedNotes.size === 0) return;
+    setBulkDeleting(true);
+    const supabase = createClient();
+    await supabase.from("lesson_notes").delete().in("id", Array.from(selectedNotes));
+    setNotes((prev) => prev.filter((n) => !selectedNotes.has(n.id)));
+    setSelectedNotes(new Set());
+    setBulkDeleting(false);
+    setShowBulkDelete(false);
+  }
+
+  function handleBulkDelete() {
+    if (bulkDeleteType === "lessons") return handleBulkDeleteLessons();
+    if (bulkDeleteType === "earnings") return handleBulkDeleteEarnings();
+    if (bulkDeleteType === "inquiries") return handleBulkDeleteInquiries();
+    if (bulkDeleteType === "notes") return handleBulkDeleteNotes();
+  }
+
+  function selectedCount() {
+    if (bulkDeleteType === "lessons") return selectedLessons.size;
+    if (bulkDeleteType === "earnings") return selectedEarnings.size;
+    if (bulkDeleteType === "inquiries") return selectedInquiries.size;
+    if (bulkDeleteType === "notes") return selectedNotes.size;
+    return 0;
+  }
+
   function openEdit(item: Record<string, unknown>, type: View) {
+    // For lessons, use the shared LessonDetailModal
+    if (type === "today" || type === "upcoming") {
+      setDashboardLessonId(item.id as string);
+      return;
+    }
     setEditItem({ ...item });
     setEditType(type);
     setSaveMessage(null);
@@ -476,6 +603,60 @@ export default function TutorDashboardPage() {
     setChatLessonId(null);
     setChatText("");
     setChatAttachments([]);
+  }
+
+  async function handleNoteSave(publish: boolean) {
+    if (!editItem) return;
+    setNoteSaving(true);
+    setNoteMessage(null);
+
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setNoteSaving(false); return; }
+
+    const { data: prof } = await supabase
+      .from("profiles").select("id").eq("user_id", user.id).single();
+    if (!prof) { setNoteSaving(false); return; }
+
+    const { data: tutor } = await supabase
+      .from("tutors").select("id").eq("profile_id", prof.id).single();
+    if (!tutor) { setNoteSaving(false); return; }
+
+    const noteData = {
+      covered: noteText || null,
+      homework: noteHomework || null,
+      next_steps: noteNextSteps || null,
+      status: publish ? "published" : "draft",
+      published_at: publish ? new Date().toISOString() : null,
+    };
+
+    const existingNoteId = (editItem.lesson_notes as Lesson["lesson_notes"])?.[0]?.id;
+
+    if (existingNoteId) {
+      const { error } = await supabase
+        .from("lesson_notes").update(noteData).eq("id", existingNoteId);
+      if (error) { setNoteMessage(`Error: ${error.message}`); }
+      else { setNoteMessage(publish ? "Notes published!" : "Draft saved."); }
+    } else {
+      const { error } = await supabase.from("lesson_notes").insert({
+        lesson_id: editItem.id as string,
+        tutor_id: tutor.id,
+        ...noteData,
+      });
+      if (error) { setNoteMessage(`Error: ${error.message}`); }
+      else { setNoteMessage(publish ? "Notes published!" : "Draft saved."); }
+    }
+
+    if (publish) {
+      await supabase
+        .from("lessons")
+        .update({ status: "completed" })
+        .eq("id", editItem.id as string)
+        .in("status", ["confirmed"]);
+    }
+
+    setNoteSaving(false);
+    loadStats();
   }
 
   async function handleSave() {
@@ -497,6 +678,12 @@ export default function TutorDashboardPage() {
         .eq("id", editItem.id as string);
 
       if (error) { setSaveMessage(`Error: ${error.message}`); setSaving(false); return; }
+
+      // Process refund if status changed to canceled/late_cancel/no_show
+      const newStatus = editItem.status as string;
+      if (["canceled", "late_cancel", "no_show"].includes(newStatus)) {
+        fetch(`/api/lessons/${editItem.id}/process-refund`, { method: "POST" }).catch(() => {});
+      }
 
       // Notify client of lesson changes (fire-and-forget)
       if (profileId) {
@@ -744,25 +931,28 @@ export default function TutorDashboardPage() {
       ),
     },
     {
-      key: "date",
-      label: "Date",
+      key: "booking_id",
+      label: "Booking ID",
       sortable: true,
-      sortValue: (row) => row.starts_at,
-      render: (row) =>
-        new Date(row.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }),
+      sortValue: (row) => row.id,
+      cellClassName: "text-muted-foreground font-mono text-xs",
+      render: (row) => row.id.slice(0, 8),
     },
     {
-      key: "time",
-      label: "Time",
+      key: "lesson_date",
+      label: "Lesson Date",
       sortable: true,
       sortValue: (row) => row.starts_at,
-      render: (row) => (
-        <>
-          {new Date(row.starts_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
-          {" \u2013 "}
-          {new Date(row.ends_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
-        </>
-      ),
+      cellClassName: "text-muted-foreground",
+      render: (row) => {
+        const d = new Date(row.starts_at);
+        return (
+          <div>
+            <div>{d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</div>
+            <div className="text-xs">{formatTimeRange(row.starts_at, row.ends_at)}</div>
+          </div>
+        );
+      },
     },
     {
       key: "learner",
@@ -806,38 +996,50 @@ export default function TutorDashboardPage() {
       render: (row) => row.subjects?.name ?? "\u2014",
     },
     {
-      key: "duration",
-      label: "Duration",
-      sortable: true,
-      sortValue: (row) => new Date(row.ends_at).getTime() - new Date(row.starts_at).getTime(),
-      render: (row) => {
-        const durationMin = Math.round((new Date(row.ends_at).getTime() - new Date(row.starts_at).getTime()) / 60000);
-        return `${durationMin} min`;
-      },
-    },
-    {
-      key: "price",
-      label: "Price",
-      sortable: true,
-      sortValue: (row) => row.payments?.[0]?.amount_cents ?? 0,
-      render: (row) => {
-        const price = row.payments?.[0]?.amount_cents;
-        return price != null ? <span className="font-bold">${(price / 100).toFixed(2)}</span> : "\u2014";
-      },
-    },
-    {
-      key: "format",
-      label: "Format",
-      sortable: true,
-      sortValue: (row) => row.format,
-      render: (row) => <span className="capitalize">{row.format}</span>,
-    },
-    {
       key: "status",
       label: "Status",
       sortable: true,
       sortValue: (row) => row.status,
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => <StatusBadge status={row.status} startsAt={row.starts_at} endsAt={row.ends_at} />,
+    },
+    {
+      key: "charge",
+      label: "Charge",
+      sortable: true,
+      align: "right" as const,
+      sortValue: (row) => row.payments?.[0]?.amount_cents ?? 0,
+      render: (row) => {
+        const payment = row.payments?.[0];
+        if (!payment) return "—";
+        return (
+          <div>
+            <div className="font-bold">{formatCurrency(payment.amount_cents)}</div>
+            <div className="text-xs text-muted-foreground">{shortDate(payment.created_at)}</div>
+          </div>
+        );
+      },
+    },
+    {
+      key: "refund",
+      label: "Refund",
+      sortable: true,
+      align: "right" as const,
+      sortValue: (row) => {
+        const payment = row.payments?.[0];
+        return payment?.refunds?.reduce((s, r) => s + r.amount_cents, 0) || 0;
+      },
+      render: (row) => {
+        const payment = row.payments?.[0];
+        const refundedCents = payment?.refunds?.reduce((s, r) => s + r.amount_cents, 0) || 0;
+        if (refundedCents <= 0) return <span className="text-muted-foreground">—</span>;
+        const refundDate = payment?.refunds?.[0]?.created_at;
+        return (
+          <div>
+            <div className="font-bold text-green-600">+{formatCurrency(refundedCents)}</div>
+            {refundDate && <div className="text-xs text-muted-foreground">{shortDate(refundDate)}</div>}
+          </div>
+        );
+      },
     },
     {
       key: "msg",
@@ -859,6 +1061,28 @@ export default function TutorDashboardPage() {
   ], [userRole, selectedLessons, unreadCounts, lessons, statusFilter]);
 
   const inquiryColumns = useMemo<Column<Inquiry>[]>(() => [
+    {
+      key: "checkbox",
+      label: "",
+      header: (
+        <input
+          type="checkbox"
+          checked={selectedInquiries.size === inquiries.length && inquiries.length > 0}
+          onChange={toggleAllInquiries}
+          className="size-4 rounded border-gray-300"
+        />
+      ),
+      render: (row) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={selectedInquiries.has(row.id)}
+            onChange={() => toggleInquirySelect(row.id)}
+            className="size-4 rounded border-gray-300"
+          />
+        </span>
+      ),
+    },
     {
       key: "name",
       label: "Name",
@@ -894,9 +1118,31 @@ export default function TutorDashboardPage() {
       sortValue: (row) => row.status,
       render: (row) => <StatusBadge status={row.status} />,
     },
-  ], []);
+  ], [selectedInquiries, inquiries]);
 
   const noteColumns = useMemo<Column<NoteItem>[]>(() => [
+    {
+      key: "checkbox",
+      label: "",
+      header: (
+        <input
+          type="checkbox"
+          checked={selectedNotes.size === notes.length && notes.length > 0}
+          onChange={toggleAllNotes}
+          className="size-4 rounded border-gray-300"
+        />
+      ),
+      render: (row) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={selectedNotes.has(row.id)}
+            onChange={() => toggleNoteSelect(row.id)}
+            className="size-4 rounded border-gray-300"
+          />
+        </span>
+      ),
+    },
     {
       key: "date",
       label: "Date",
@@ -952,51 +1198,52 @@ export default function TutorDashboardPage() {
       sortValue: (row) => row.status,
       render: (row) => <StatusBadge status={row.status} />,
     },
-  ], [userRole]);
+  ], [userRole, selectedNotes, notes]);
 
   const earningsColumns = useMemo<Column<Payment>[]>(() => [
     {
-      key: "date",
-      label: "Date",
-      sortable: true,
-      sortValue: (row) => row.lessons?.starts_at ?? row.created_at,
-      render: (row) => {
-        const isRescheduled = row.lessons?.cancel_reason === "Rescheduled";
-        const rescheduledLesson = row.lessons?.rescheduled_to ? rescheduledDates.get(row.lessons.rescheduled_to) : null;
-        return (
-          <div>
-            <div>
-              {row.lessons
-                ? new Date(row.lessons.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
-                : new Date(row.created_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
-            </div>
-            {isRescheduled && rescheduledLesson && (
-              <div className="text-xs text-muted-foreground">
-                → {new Date(rescheduledLesson.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
-              </div>
-            )}
-          </div>
-        );
-      },
+      key: "checkbox",
+      label: "",
+      header: (
+        <input
+          type="checkbox"
+          checked={selectedEarnings.size === payments.length && payments.length > 0}
+          onChange={toggleAllEarnings}
+          className="size-4 rounded border-gray-300"
+        />
+      ),
+      render: (row) => (
+        <span onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            checked={selectedEarnings.has(row.id)}
+            onChange={() => toggleEarningSelect(row.id)}
+            className="size-4 rounded border-gray-300"
+          />
+        </span>
+      ),
     },
     {
-      key: "time",
-      label: "Time",
+      key: "lesson_date",
+      label: "Lesson Date",
       sortable: true,
-      sortValue: (row) => row.lessons?.starts_at ?? "",
+      sortValue: (row) => row.lessons?.starts_at ?? row.created_at,
+      cellClassName: "text-muted-foreground",
       render: (row) => {
         const isRescheduled = row.lessons?.cancel_reason === "Rescheduled";
         const rescheduledLesson = row.lessons?.rescheduled_to ? rescheduledDates.get(row.lessons.rescheduled_to) : null;
+        const dateStr = row.lessons
+          ? new Date(row.lessons.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+          : new Date(row.created_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
         return (
           <div>
-            <div>
-              {row.lessons
-                ? new Date(row.lessons.starts_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })
-                : "\u2014"}
-            </div>
+            <div>{dateStr}</div>
+            {row.lessons && (
+              <div className="text-xs">{formatTimeRange(row.lessons.starts_at, row.lessons.ends_at)}</div>
+            )}
             {isRescheduled && rescheduledLesson && (
-              <div className="text-xs text-muted-foreground">
-                → {new Date(rescheduledLesson.starts_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
+              <div className="text-xs">
+                → {new Date(rescheduledLesson.starts_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}
               </div>
             )}
           </div>
@@ -1045,32 +1292,44 @@ export default function TutorDashboardPage() {
       render: (row) => row.lessons?.subjects?.name ?? "\u2014",
     },
     {
-      key: "duration",
-      label: "Duration",
+      key: "charge",
+      label: "Charge",
       sortable: true,
-      sortValue: (row) => row.lessons ? new Date(row.lessons.ends_at).getTime() - new Date(row.lessons.starts_at).getTime() : 0,
-      render: (row) => {
-        const durationMin = row.lessons
-          ? Math.round((new Date(row.lessons.ends_at).getTime() - new Date(row.lessons.starts_at).getTime()) / 60000)
-          : null;
-        return durationMin != null ? `${durationMin} min` : "\u2014";
-      },
+      align: "right" as const,
+      sortValue: (row) => row.amount_cents,
+      render: (row) => (
+        <div>
+          <div className="font-bold">{formatCurrency(row.amount_cents)}</div>
+          <div className="text-xs text-muted-foreground">{shortDate(row.created_at)}</div>
+        </div>
+      ),
     },
     {
-      key: "amount",
-      label: "Price",
+      key: "refund",
+      label: "Refund",
       sortable: true,
-      sortValue: (row) => row.amount_cents,
-      render: (row) => <span className="font-bold">${(row.amount_cents / 100).toFixed(2)}</span>,
+      align: "right" as const,
+      sortValue: (row) => row.refunds?.reduce((s, r) => s + r.amount_cents, 0) || 0,
+      render: (row) => {
+        const refundedCents = row.refunds?.reduce((s, r) => s + r.amount_cents, 0) || 0;
+        if (refundedCents <= 0) return <span className="text-muted-foreground">—</span>;
+        const refundDate = row.refunds?.[0]?.created_at;
+        return (
+          <div>
+            <div className="font-bold text-green-600">+{formatCurrency(refundedCents)}</div>
+            {refundDate && <div className="text-xs text-muted-foreground">{shortDate(refundDate)}</div>}
+          </div>
+        );
+      },
     },
     {
       key: "status",
       label: "Status",
       sortable: true,
       sortValue: (row) => row.lessons?.cancel_reason === "Rescheduled" ? "rescheduled" : (row.lessons?.status ?? row.status),
-      render: (row) => <StatusBadge status={row.lessons?.cancel_reason === "Rescheduled" ? "rescheduled" : (row.lessons?.status ?? row.status)} />,
+      render: (row) => <StatusBadge status={row.lessons?.cancel_reason === "Rescheduled" ? "rescheduled" : (row.lessons?.status ?? row.status)} startsAt={row.lessons?.starts_at} endsAt={row.lessons?.ends_at} />,
     },
-  ], [userRole, rescheduledDates]);
+  ], [userRole, rescheduledDates, selectedEarnings, payments]);
 
   if (loading) {
     return <LoadingPlaceholder />;
@@ -1078,7 +1337,7 @@ export default function TutorDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Dashboard</h1>
         {userRole === "superadmin" && allTutors.length > 0 && (
           <Select value={selectedTutorFilter} onValueChange={(v) => setSelectedTutorFilter(v ?? "all")}>
@@ -1127,7 +1386,7 @@ export default function TutorDashboardPage() {
           value={notesDueCount}
           label="unpublished"
           active={activeView === "notes"}
-          onClick={() => loadList("notes")}
+          onClick={() => router.push("/tutor-lessons?tab=notes_due")}
         />
         <DashCard
           title="This month"
@@ -1161,7 +1420,7 @@ export default function TutorDashboardPage() {
                 <Button
                   variant="destructive"
                   size="sm"
-                  onClick={() => setShowBulkDelete(true)}
+                  onClick={() => { setBulkDeleteType("lessons"); setShowBulkDelete(true); }}
                 >
                   <Trash2 className="mr-1 size-4" />
                   Delete {selectedLessons.size}
@@ -1192,8 +1451,34 @@ export default function TutorDashboardPage() {
             {listLoading ? (
               <p className="py-4 text-center text-sm text-muted-foreground">Loading...</p>
             ) : (activeView === "today" || activeView === "upcoming") ? (
+              <>
+              {/* Mobile: top dropdown for status filter — only in list mode */}
+              {lessonDisplayMode === "list" && (() => {
+                const statusTabs = [
+                  { key: "all", label: "All", count: lessons.length },
+                  { key: "confirmed", label: "Confirmed", count: lessons.filter((l) => l.status === "confirmed").length },
+                  { key: "completed", label: "Completed", count: lessons.filter((l) => l.status === "completed").length },
+                  { key: "canceled", label: "Canceled", count: lessons.filter((l) => l.status === "canceled" || l.status === "late_cancel").length },
+                ];
+                return (
+                  <div className="lg:hidden mb-3">
+                    <Select value={statusFilter} onValueChange={setStatusFilter}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue>{statusTabs.find((t) => t.key === statusFilter)?.label} ({statusTabs.find((t) => t.key === statusFilter)?.count})</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {statusTabs.map((t) => (
+                          <SelectItem key={t.key} value={t.key}>
+                            {t.label} ({t.count})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                );
+              })()}
               <div className="flex gap-8">
-                {/* Left sidebar status filter — only in list mode */}
+                {/* Desktop: left sidebar status filter — only in list mode */}
                 {lessonDisplayMode === "list" && (
                   <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
                     {[
@@ -1241,25 +1526,61 @@ export default function TutorDashboardPage() {
                 )}
                 </div>
               </div>
+              </>
             ) : activeView === "inquiries" ? (
-              <DataTable<Inquiry>
-                columns={inquiryColumns}
-                data={inquiries}
-                rowKey={(row) => row.id}
-                onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, "inquiries")}
-                emptyMessage="No new inquiries."
-              />
+              <>
+                {selectedInquiries.size > 0 && (
+                  <div className="mb-2">
+                    <Button variant="destructive" size="sm" onClick={() => { setBulkDeleteType("inquiries"); setShowBulkDelete(true); }}>
+                      <Trash2 className="mr-1 size-4" />Delete {selectedInquiries.size}
+                    </Button>
+                  </div>
+                )}
+                <DataTable<Inquiry>
+                  columns={inquiryColumns}
+                  data={inquiries}
+                  rowKey={(row) => row.id}
+                  onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, "inquiries")}
+                  rowClassName={(row) => selectedInquiries.has(row.id) ? "bg-yellow-50" : ""}
+                  emptyMessage="No new inquiries."
+                />
+              </>
             ) : activeView === "notes" ? (
-              <DataTable<NoteItem>
-                columns={noteColumns}
-                data={notes}
-                rowKey={(row) => row.id}
-                onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, "notes")}
-                emptyMessage="No notes due."
-              />
+              <>
+                {selectedNotes.size > 0 && (
+                  <div className="mb-2">
+                    <Button variant="destructive" size="sm" onClick={() => { setBulkDeleteType("notes"); setShowBulkDelete(true); }}>
+                      <Trash2 className="mr-1 size-4" />Delete {selectedNotes.size}
+                    </Button>
+                  </div>
+                )}
+                <DataTable<NoteItem>
+                  columns={noteColumns}
+                  data={notes}
+                  rowKey={(row) => row.id}
+                  onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, "notes")}
+                  rowClassName={(row) => selectedNotes.has(row.id) ? "bg-yellow-50" : ""}
+                  emptyMessage="No notes due."
+                />
+              </>
             ) : activeView === "earnings" ? (
+              <>
+              {/* Mobile: top dropdown for earnings filter */}
+              <div className="lg:hidden mb-3">
+                <Select value={earningsFilter} onValueChange={(v) => { if (v !== "custom") { loadEarnings(v); } else { setEarningsFilter("custom"); } }}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue>{earningsFilter === "month" ? "This month" : earningsFilter === "year" ? "This year" : "Custom range"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="month">This month</SelectItem>
+                    <SelectItem value="year">This year</SelectItem>
+                    <SelectItem value="custom">Custom range</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
               <div className="flex gap-8">
-                {/* Left sidebar earnings filter */}
+                {/* Desktop: left sidebar earnings filter */}
                 <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
                   {[
                     { key: "month", label: "This month", count: earningsFilter === "month" ? payments.length : undefined },
@@ -1331,31 +1652,54 @@ export default function TutorDashboardPage() {
 
                   {/* Earnings total */}
                   <div className="rounded-md bg-muted/50 px-3 py-2 text-sm">
-                    Total: <span className="font-bold">${(payments.reduce((sum, p) => sum + p.amount_cents, 0) / 100).toFixed(2)}</span>
-                    <span className="text-muted-foreground"> ({payments.length} payment{payments.length !== 1 ? "s" : ""})</span>
+                    {(() => {
+                      const activePayments = payments.filter((p) => {
+                        const ls = p.lessons;
+                        if (["canceled", "late_cancel"].includes(ls?.status ?? "") && ls?.cancel_reason !== "Rescheduled") return false;
+                        if (p.status === "refunded") return false;
+                        return true;
+                      });
+                      return (<>Total: <span className="font-bold">${(activePayments.reduce((sum, p) => sum + p.amount_cents, 0) / 100).toFixed(2)}</span>
+                    <span className="text-muted-foreground"> ({payments.length} payment{payments.length !== 1 ? "s" : ""})</span></>);
+                    })()}
                   </div>
 
+                  {selectedEarnings.size > 0 && (
+                    <div className="mb-2">
+                      <Button variant="destructive" size="sm" onClick={() => { setBulkDeleteType("earnings"); setShowBulkDelete(true); }}>
+                        <Trash2 className="mr-1 size-4" />Delete {selectedEarnings.size}
+                      </Button>
+                    </div>
+                  )}
                   <DataTable<Payment>
                     columns={earningsColumns}
                     data={payments}
                     rowKey={(row) => row.id}
                     onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, "earnings")}
+                    rowClassName={(row) => selectedEarnings.has(row.id) ? "bg-yellow-50" : ""}
                     emptyMessage="No earnings found for this period."
                   />
                 </div>
               </div>
+              </>
             ) : null}
         </div>
       )}
 
-      {/* Edit Modal */}
+      {/* Lesson Detail Modal (shared component) */}
+      <LessonDetailModal
+        lessonId={dashboardLessonId}
+        onClose={() => setDashboardLessonId(null)}
+        userRole={userRole as "tutor" | "superadmin"}
+        onNoteSaved={loadStats}
+      />
+
+      {/* Edit Modal (non-lesson types) */}
       <Dialog open={!!editItem} onOpenChange={(open) => { if (!open) { setEditItem(null); setEditType(null); setConversationId(null); } }}>
-        <DialogContent className="max-h-[85vh] flex flex-col">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              {editType === "today" || editType === "upcoming"
-                ? "Edit Lesson"
-                : editType === "inquiries"
+              {editType === "inquiries"
                   ? "Edit Inquiry"
                   : editType === "notes"
                     ? "Edit Notes"
@@ -1371,270 +1715,8 @@ export default function TutorDashboardPage() {
                 </div>
               )}
 
-              {/* Tabs for lesson edit - show messages tab only for lessons */}
-              {(editType === "today" || editType === "upcoming") ? (
-                <Tabs
-                  value={modalTab}
-                  onValueChange={(v) => {
-                    const tab = v as ModalTab;
-                    setModalTab(tab);
-                    if (tab === "messages" && editItem.booked_by && editItem.id) {
-                      loadChat(editItem.booked_by as string, editItem.id as string);
-                    }
-                  }}
-                  className="flex-1 overflow-hidden flex flex-col"
-                >
-                  <TabsList className="w-full">
-                    <TabsTrigger value="details">Details</TabsTrigger>
-                    <TabsTrigger value="messages" className="gap-1.5">
-                      <MessageCircle className="size-4" />
-                      Send Message
-                      {(() => {
-                        const unread = unreadCounts.get(editItem.id as string) ?? 0;
-                        return unread > 0 ? (
-                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">{unread}</span>
-                        ) : null;
-                      })()}
-                    </TabsTrigger>
-                  </TabsList>
-
-                  <TabsContent value="details" className="overflow-y-auto">
-                    <div className="space-y-4 py-2">
-                      <div className="grid grid-cols-2 gap-3 text-sm">
-                        <div>
-                          <span className="text-muted-foreground">Learner</span>
-                          <p className="font-medium">
-                            {userRole === "superadmin" && editItem.booked_by ? (
-                              <Link href={`/admin/users/${editItem.booked_by}`} className="text-primary underline-offset-2 hover:underline">
-                                {(editItem.learners as Lesson["learners"])?.full_name ?? "—"}
-                              </Link>
-                            ) : userRole === "tutor" && editItem.booked_by ? (
-                              <Link href={`/clients/${editItem.booked_by}`} className="text-primary underline-offset-2 hover:underline">
-                                {(editItem.learners as Lesson["learners"])?.full_name ?? "—"}
-                              </Link>
-                            ) : ((editItem.learners as Lesson["learners"])?.full_name ?? "—")}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Subject</span>
-                          <p className="font-medium">{(editItem.subjects as Lesson["subjects"])?.name ?? "—"}</p>
-                        </div>
-                        {userRole === "superadmin" && (editItem.tutors as Lesson["tutors"])?.profile_id && (
-                          <div>
-                            <span className="text-muted-foreground">Tutor</span>
-                            <p className="font-medium">
-                              <Link href={`/admin/users/${(editItem.tutors as Lesson["tutors"])!.profile_id}`} className="text-primary underline-offset-2 hover:underline">
-                                {(editItem.tutors as Lesson["tutors"])?.profiles?.full_name ?? "—"}
-                              </Link>
-                            </p>
-                          </div>
-                        )}
-                        <div>
-                          <span className="text-muted-foreground">Time</span>
-                          <p className="font-medium">
-                            {new Date(editItem.starts_at as string).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
-                            {" \u2013 "}
-                            {new Date(editItem.ends_at as string).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" })}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Date</span>
-                          <p className="font-medium">
-                            {new Date(editItem.starts_at as string).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}
-                          </p>
-                        </div>
-                        {(editItem.payments as Lesson["payments"])?.length ? (() => {
-                          const p = (editItem.payments as Lesson["payments"])![0];
-                          return (
-                            <div>
-                              <span className="text-muted-foreground">Amount</span>
-                              <p className="font-medium capitalize">
-                                <span className="font-bold">${(p.amount_cents / 100).toFixed(2)}</span>
-                                {" — "}{p.status}
-                              </p>
-                            </div>
-                          );
-                        })() : null}
-                        {((editItem.meeting_link as string) || (editItem.tutors as Lesson["tutors"])?.meeting_link) && new Date(editItem.ends_at) > new Date() && (() => {
-                          const link = (editItem.meeting_link as string) || (editItem.tutors as Lesson["tutors"])?.meeting_link;
-                          return (
-                            <>
-                              <div className="text-sm">
-                                <span className="text-muted-foreground">Meeting</span>
-                              </div>
-                              <div>
-                                <a
-                                  href={link!}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="rounded-lg border-2 border-gold-400 bg-gold-400/20 px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gold-400/30"
-                                >
-                                  {link!.includes("meet.google")
-                                    ? "Join Google Meet ↗"
-                                    : link!.includes("zoom")
-                                      ? "Join Zoom ↗"
-                                      : "Join Meeting ↗"}
-                                </a>
-                              </div>
-                            </>
-                          );
-                        })()}
-                      </div>
-                      <div className="space-y-2">
-                        <Label className="text-xs" required>Status</Label>
-                        <Select value={(editItem.status as string) ?? ""} onValueChange={(v) => updateEditField("status", v)}>
-                          <SelectTrigger><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="confirmed">Confirmed</SelectItem>
-                            <SelectItem value="completed">Completed</SelectItem>
-                            <SelectItem value="canceled">Canceled</SelectItem>
-                            <SelectItem value="no_show">No Show</SelectItem>
-                            <SelectItem value="late_cancel">Late Cancel</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label className="text-xs" required>Format</Label>
-                        <Select value={(editItem.format as string) ?? ""} onValueChange={(v) => updateEditField("format", v)}>
-                          <SelectTrigger><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="online">Online</SelectItem>
-                            <SelectItem value="in_person">In Person</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-2">
-                        <Label className="text-xs">Focus Notes</Label>
-                        <Textarea
-                          value={(editItem.focus_notes as string) ?? ""}
-                          onChange={(e) => updateEditField("focus_notes", e.target.value)}
-                          rows={2}
-                        />
-                      </div>
-                      {(editItem.status === "canceled" || editItem.status === "late_cancel") && (
-                        <div className="space-y-2">
-                          <Label className="text-xs">Cancel Reason</Label>
-                          <Input
-                            value={(editItem.cancel_reason as string) ?? ""}
-                            onChange={(e) => updateEditField("cancel_reason", e.target.value)}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </TabsContent>
-
-                  <TabsContent value="messages" className="flex-1 overflow-hidden flex flex-col">
-                    {chatLoading ? (
-                      <p className="py-8 text-center text-sm text-muted-foreground">Loading messages...</p>
-                    ) : (
-                      <>
-                        {/* Chat messages */}
-                        <div className="flex-1 overflow-y-auto py-2 space-y-2 min-h-0" style={{ maxHeight: "300px" }}>
-                          {chatMessages.length === 0 && (
-                            <p className="text-center text-sm text-muted-foreground py-6">
-                              No messages yet. Start the conversation!
-                            </p>
-                          )}
-                          {chatMessages.map((msg) => {
-                            const isMine = msg.sender_id === profileId;
-                            return (
-                              <div key={msg.id} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
-                                <div
-                                  className={`max-w-[80%] rounded-2xl px-3 py-2 ${
-                                    isMine
-                                      ? "bg-primary text-primary-foreground rounded-br-md"
-                                      : "bg-card border border-border rounded-bl-md"
-                                  }`}
-                                >
-                                  <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
-                                  {msg.attachments && msg.attachments.length > 0 && (
-                                    <div className="mt-1 space-y-1">
-                                      {msg.attachments.map((att, i) => (
-                                        <a
-                                          key={i}
-                                          href={att.url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className={`flex items-center gap-1 text-xs underline ${
-                                            isMine ? "text-primary-foreground/80" : "text-primary"
-                                          }`}
-                                          onClick={(e) => e.stopPropagation()}
-                                        >
-                                          <Paperclip className="size-3" />
-                                          {att.name}
-                                        </a>
-                                      ))}
-                                    </div>
-                                  )}
-                                  <p className={`mt-1 text-[10px] ${isMine ? "text-primary-foreground/60" : "text-muted-foreground"}`}>
-                                    {new Date(msg.created_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
-                                  </p>
-                                </div>
-                              </div>
-                            );
-                          })}
-                          <div ref={chatEndRef} />
-                        </div>
-
-                        {/* Attachment preview */}
-                        {chatAttachments.length > 0 && (
-                          <div className="flex flex-wrap gap-2 px-1 py-1 border-t">
-                            {chatAttachments.map((file, i) => (
-                              <div key={i} className="flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs">
-                                <Paperclip className="size-3" />
-                                <span className="max-w-[120px] truncate">{file.name}</span>
-                                <button type="button" onClick={() => removeAttachment(i)} className="text-muted-foreground hover:text-foreground">
-                                  <X className="size-3" />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Chat input */}
-                        <div className="border-t pt-2 space-y-1">
-                          <div className="flex gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="shrink-0 px-2"
-                              onClick={() => fileInputRef.current?.click()}
-                            >
-                              <Paperclip className="size-4" />
-                            </Button>
-                            <input
-                              ref={fileInputRef}
-                              type="file"
-                              multiple
-                              className="hidden"
-                              onChange={handleFileSelect}
-                            />
-                            <Textarea
-                              value={chatText}
-                              onChange={(e) => setChatText(e.target.value)}
-                              onKeyDown={handleChatKeyDown}
-                              placeholder="Type a message..."
-                              rows={1}
-                              className="min-h-[36px] resize-none text-sm"
-                            />
-                            <Button
-                              size="sm"
-                              onClick={handleChatSend}
-                              disabled={chatSending || (!chatText.trim() && chatAttachments.length === 0)}
-                            >
-                              Send
-                            </Button>
-                          </div>
-                          <p className="text-[10px] text-muted-foreground">Enter to send, Shift+Enter for new line</p>
-                        </div>
-                      </>
-                    )}
-                  </TabsContent>
-                </Tabs>
-              ) : (
-                <div className="space-y-4 py-2 overflow-y-auto">
-              {/* Non-lesson edit forms remain the same */}
+              <div className="space-y-4 py-2 overflow-y-auto">
+              {/* Non-lesson edit forms */}
 
               {/* Inquiry edit form */}
               {editType === "inquiries" && (
@@ -1757,73 +1839,30 @@ export default function TutorDashboardPage() {
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="pending">Pending</SelectItem>
-                        <SelectItem value="succeeded">Succeeded</SelectItem>
+                        <SelectItem value="succeeded">Lesson completed</SelectItem>
                         <SelectItem value="failed">Failed</SelectItem>
-                        <SelectItem value="refunded">Refunded</SelectItem>
-                        <SelectItem value="partially_refunded">Partially Refunded</SelectItem>
+                        <SelectItem value="refunded">Canceled</SelectItem>
+                        <SelectItem value="partially_refunded">Partial refunded</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                 </>
               )}
-                </div>
-              )}
+              </div>
             </div>
           )}
 
-          <DialogFooter>
-            {modalTab === "details" && (
-              <>
-                {editItem?.status === "confirmed" && new Date(editItem.starts_at as string) > new Date() && (() => {
-                  const amountCents = (editItem.payments as Lesson["payments"])?.[0]?.amount_cents ?? 0;
-                  const inPenaltyWindow = cancellationPolicy && amountCents > 0 &&
-                    calculateRefund(cancellationPolicy, new Date(editItem.starts_at as string), amountCents).charge_amount_cents > 0;
-                  if (inPenaltyWindow) {
-                    return (
-                      <p className="text-sm text-muted-foreground">
-                        Cannot reschedule — within the cancellation penalty window. The learner would be charged a fee.
-                      </p>
-                    );
-                  }
-                  return (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      render={<Link href={`/lessons/${editItem.id}/reschedule`} />}
-                    >
-                      Reschedule
-                    </Button>
-                  );
-                })()}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => { setEditItem(null); setEditType(null); setConversationId(null); }}
-                >
-                  Cancel
-                </Button>
-                <Button size="sm" onClick={handleSave} disabled={saving}>
-                  {saving ? "Saving..." : "Save"}
-                </Button>
-              </>
-            )}
-            {modalTab === "messages" && (
-              <DialogClose render={<Button variant="outline" size="sm" />}>
-                Close
-              </DialogClose>
-            )}
-          </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Bulk Delete Lessons Dialog */}
+      {/* Bulk Delete Dialog */}
       <Dialog open={showBulkDelete} onOpenChange={(open) => { if (!open) setShowBulkDelete(false); }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {selectedLessons.size} {selectedLessons.size === 1 ? "Lesson" : "Lessons"}</DialogTitle>
+            <DialogTitle>Delete {selectedCount()} item{selectedCount() !== 1 ? "s" : ""}</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Are you sure you want to permanently delete {selectedLessons.size === 1 ? "this lesson" : `these ${selectedLessons.size} lessons`}? This action cannot be undone.
+            Are you sure you want to permanently delete {selectedCount() === 1 ? "this item" : `these ${selectedCount()} items`}? This action cannot be undone.
           </p>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" size="sm" />}>
@@ -1832,7 +1871,7 @@ export default function TutorDashboardPage() {
             <Button
               size="sm"
               variant="destructive"
-              onClick={handleBulkDeleteLessons}
+              onClick={handleBulkDelete}
               disabled={bulkDeleting}
             >
               {bulkDeleting ? "Deleting..." : "Delete"}
@@ -1983,16 +2022,28 @@ function DashCard({
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const variant = status === "confirmed" || status === "succeeded"
+function shortDate(d: string) {
+  return new Date(d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+}
+
+function StatusBadge({ status, startsAt, endsAt }: { status: string; startsAt?: string; endsAt?: string }) {
+  const displayStatus = startsAt && endsAt ? getLessonDisplayStatus(status, startsAt, endsAt) : status;
+  const lessonColor = lessonStatusColors[displayStatus];
+
+  if (lessonColor) {
+    return <Badge className={`text-xs ${lessonColor}`}>{getLessonStatusLabel(displayStatus)}</Badge>;
+  }
+
+  // Non-lesson statuses (notes, payments, etc.)
+  const variant = displayStatus === "succeeded"
     ? "default"
-    : status === "completed" || status === "published" || status === "converted"
+    : displayStatus === "published" || displayStatus === "converted"
       ? "secondary"
-      : status === "canceled" || status === "failed" || status === "refunded" || status === "late_cancel"
+      : displayStatus === "failed" || displayStatus === "refunded"
         ? "destructive"
-        : status === "rescheduled"
+        : displayStatus === "rescheduled"
           ? "outline"
           : "outline";
 
-  return <Badge variant={variant} className="text-xs capitalize">{status.replace(/_/g, " ")}</Badge>;
+  return <Badge variant={variant} className="text-xs capitalize">{displayStatus.replace(/_/g, " ")}</Badge>;
 }

@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL ?? "";
 
 export async function POST(req: Request) {
   const body = await req.json();
@@ -73,14 +74,21 @@ export async function POST(req: Request) {
     }
   }
 
+  // Always include the support email if configured
+  if (SUPPORT_EMAIL && !emailRecipients.includes(SUPPORT_EMAIL)) {
+    emailRecipients.push(SUPPORT_EMAIL);
+  }
+
   // Send email notifications
   const subjectLine = subject ? ` about ${subject}` : "";
   const gradeInfo = learner_grade ? `<p style="margin: 4px 0; color: #333;"><strong>Grade:</strong> ${learner_grade}</p>` : "";
 
+  console.log("[inquiry] Sending notification to recipients:", emailRecipients);
   for (const recipient of emailRecipients) {
-    await sendEmail({
+    const result = await sendEmail({
       to: recipient,
-      subject: `New Inquiry from ${name}${subjectLine}`,
+      replyTo: email,
+      subject: `New Inquiry from ${name}${subjectLine} [#${inquiry.id.slice(0, 8)}]`,
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
           <h2 style="color: #111; margin: 0 0 16px;">New Inquiry</h2>
@@ -104,7 +112,31 @@ export async function POST(req: Request) {
         </div>
       `,
     });
+    console.log("[inquiry] Email to", recipient, "result:", result);
   }
+
+  // Send confirmation email to the inquiry sender (only if email looks valid)
+  const emailDomain = email.split("@")[1];
+  const hasValidDomain = emailDomain && emailDomain.includes(".") && emailDomain.length > 3;
+  if (hasValidDomain) await sendEmail({
+    to: email,
+    subject: `Your inquiry has been sent [#${inquiry.id.slice(0, 8)}]`,
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
+        <h2 style="color: #111; margin: 0 0 16px;">Message sent!</h2>
+        <p style="color: #333; font-size: 15px; line-height: 1.5;">
+          Hi ${name}, thanks for reaching out. Your inquiry has been received and we'll get back to you by email as soon as possible.
+        </p>
+        <div style="background: #f7f7f7; border-radius: 8px; padding: 16px; margin: 16px 0;">
+          ${subject ? `<p style="margin: 4px 0; color: #333;"><strong>Subject:</strong> ${subject}</p>` : ""}
+          <p style="margin: 4px 0; color: #555; font-size: 14px; line-height: 1.5; white-space: pre-wrap;">${message}</p>
+        </div>
+        <p style="color: #555; font-size: 14px;">
+          Please don't hesitate to reply to this email if you have any additional questions.
+        </p>
+      </div>
+    `,
+  });
 
   return NextResponse.json({ ok: true });
 }

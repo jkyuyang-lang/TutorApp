@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { DataTable, type Column } from "@/components/data-table";
-import { lessonStatusColors, roleColors, userStatusColors } from "@/lib/status-colors";
+import { lessonStatusColors, getLessonDisplayStatus, getLessonStatusLabel, roleColors, userStatusColors } from "@/lib/status-colors";
 import { createClient } from "@/lib/supabase/client";
 import { formatPhone } from "@/lib/phone";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ArrowLeft } from "lucide-react";
-import { formatShortDate } from "@/lib/format";
+import { CARRIER_OPTIONS } from "@/lib/carriers";
+import { formatShortDate, formatCurrency } from "@/lib/format";
 import { LessonDetailModal } from "@/components/lesson-detail-modal";
 import { Label } from "@/components/ui/label";
 import { TimeZonePicker } from "@/components/timezone-picker";
@@ -37,6 +38,7 @@ interface Profile {
   full_name: string;
   email: string;
   phone: string | null;
+  phone_carrier: string | null;
   time_zone: string;
   status: string;
   created_at: string;
@@ -72,6 +74,7 @@ interface Lesson {
   learners: { full_name: string } | null;
   tutors: { id: string; profile_id: string; profiles: { full_name: string } } | null;
   lesson_notes: LessonNote[] | null;
+  payments: { amount_cents: number; status: string; refunds?: { amount_cents: number }[] }[] | null;
 }
 
 interface Payment {
@@ -116,6 +119,11 @@ interface TutorInfo {
   profile_id: string;
 }
 
+interface TutorRecord {
+  id: string;
+  commission_rate: number | null;
+}
+
 
 type LessonFilter = "" | "confirmed" | "completed" | "canceled" | "late_cancel" | "no_show";
 
@@ -133,11 +141,18 @@ export default function AdminUserDetailPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [tutors, setTutors] = useState<TutorInfo[]>([]);
   const [financial, setFinancial] = useState<Financial | null>(null);
+  const [tutorRecord, setTutorRecord] = useState<TutorRecord | null>(null);
+
+  // Commission rate
+  const [useDefaultCommission, setUseDefaultCommission] = useState(true);
+  const [commissionRate, setCommissionRate] = useState("");
+  const [platformCommissionRate, setPlatformCommissionRate] = useState<number>(20);
 
   // Editable account fields
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
   const [editPhone, setEditPhone] = useState("");
+  const [editPhoneCarrier, setEditPhoneCarrier] = useState("");
   const [editTimeZone, setEditTimeZone] = useState("");
   const [accountSaving, setAccountSaving] = useState(false);
 
@@ -164,6 +179,15 @@ export default function AdminUserDetailPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    // Load platform default commission rate
+    const supabaseClient = createClient();
+    const { data: commSetting } = await supabaseClient
+      .from("app_settings")
+      .select("value")
+      .eq("key", "tutor_commission_rate")
+      .single();
+    if (commSetting?.value != null) setPlatformCommissionRate(Number(commSetting.value));
+
     const res = await fetch(`/api/admin/users/${id}`);
     const data = await res.json();
     if (res.ok) {
@@ -175,11 +199,19 @@ export default function AdminUserDetailPage() {
       setConversations(data.conversations);
       setTutors(data.tutors);
       setFinancial(data.financial);
+      setTutorRecord(data.tutorRecord ?? null);
+      // Commission rate
+      if (data.tutorRecord) {
+        const hasCustom = data.tutorRecord.commission_rate !== null;
+        setUseDefaultCommission(!hasCustom);
+        setCommissionRate(hasCustom ? String(data.tutorRecord.commission_rate) : "");
+      }
       // Populate editable fields
       const parts = (data.profile.full_name ?? "").split(" ");
       setEditFirstName(parts[0] ?? "");
       setEditLastName(parts.slice(1).join(" "));
       setEditPhone(data.profile.phone ?? "");
+      setEditPhoneCarrier(data.profile.phone_carrier ?? "");
       setEditTimeZone(data.profile.time_zone ?? "");
     }
     setLoading(false);
@@ -199,7 +231,11 @@ export default function AdminUserDetailPage() {
         profile_id: id,
         full_name,
         phone: editPhone || null,
+        phone_carrier: editPhoneCarrier || null,
         time_zone: editTimeZone,
+        ...(tutorRecord ? {
+          commission_rate: useDefaultCommission ? null : (parseFloat(commissionRate) || null),
+        } : {}),
       }),
     });
     await loadData();
@@ -208,13 +244,26 @@ export default function AdminUserDetailPage() {
 
   const lessonColumns: Column<Lesson>[] = useMemo(() => [
     {
+      key: "booking_id",
+      label: "Booking ID",
+      sortable: true,
+      sortValue: (row) => row.id,
+      cellClassName: "text-muted-foreground font-mono text-xs",
+      render: (row) => row.id.slice(0, 8),
+    },
+    {
       key: "date",
       label: "Date",
       sortable: true,
       sortValue: (row) => new Date(row.starts_at).getTime(),
       render: (row) => {
-        const start = new Date(row.starts_at);
-        return start.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+        const d = new Date(row.starts_at);
+        return (
+          <div>
+            <div>{d.toLocaleDateString(undefined, { weekday: "short" })}</div>
+            <div className="text-muted-foreground">{d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</div>
+          </div>
+        );
       },
     },
     {
@@ -264,23 +313,41 @@ export default function AdminUserDetailPage() {
       },
     },
     {
-      key: "format",
-      label: "Format",
-      sortable: true,
-      sortValue: (row) => row.format,
-      cellClassName: "capitalize",
-      render: (row) => row.format,
-    },
-    {
       key: "status",
       label: "Status",
       sortable: true,
       sortValue: (row) => row.status,
-      render: (row) => (
-        <Badge variant="secondary" className={`text-xs ${lessonStatusColors[row.status] || ""}`}>
-          {row.status.replace("_", " ")}
-        </Badge>
-      ),
+      render: (row) => {
+        const ds = getLessonDisplayStatus(row.status, row.starts_at, row.ends_at);
+        return (
+          <Badge className={`text-xs ${lessonStatusColors[ds] || ""}`}>
+            {getLessonStatusLabel(ds)}
+          </Badge>
+        );
+      },
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      sortable: true,
+      align: "right" as const,
+      sortValue: (row) => row.payments?.[0]?.amount_cents ?? 0,
+      render: (row) => {
+        const payment = row.payments?.[0];
+        if (!payment) return "—";
+        const isCancelled = ["canceled", "late_cancel"].includes(row.status);
+        const refundedCents = payment.refunds?.reduce((s, r) => s + r.amount_cents, 0) || 0;
+        return (
+          <div className="text-right">
+            <span className="font-bold">{formatCurrency(payment.amount_cents)}</span>
+            {isCancelled && refundedCents > 0 && (
+              <div className="text-xs font-semibold text-green-600">
+                +{formatCurrency(refundedCents)} — {refundedCents >= payment.amount_cents ? "Full refund" : "Partial refund"}
+              </div>
+            )}
+          </div>
+        );
+      },
     },
   ], []);
 
@@ -339,30 +406,24 @@ export default function AdminUserDetailPage() {
 
   const sections = useMemo(() => {
     const s: { id: string; label: string; children?: { id: string; label: string }[] }[] = [
-      { id: "account", label: "Account info" },
+      { id: "account", label: "Personal info" },
+      ...(isTutor ? [
+        { id: "public-profile", label: "Public profile" },
+        { id: "pricing", label: "Pricing" },
+        { id: "booking-rules", label: "Booking rules" },
+        { id: "subjects", label: "Subjects" },
+        { id: "calendar", label: "Calendar" },
+        { id: "availability", label: "Availability" },
+        { id: "time-off", label: "Time off" },
+        { id: "direct-deposit", label: "Direct deposit" },
+      ] : []),
       ...(isClient ? [{ id: "learners", label: "Learners" }] : []),
       { id: "lessons", label: "Lessons" },
       { id: "payments", label: "Payments" },
       { id: "notes", label: "Lesson notes" },
       { id: "messages", label: "Messages" },
+      { id: "password", label: "Password" },
     ];
-    s.push({ id: "password", label: "Password" });
-    if (isTutor) {
-      s.push({
-        id: "tutor-profile",
-        label: "Tutor profile",
-        children: [
-          { id: "personal-info", label: "Personal info" },
-          { id: "public-profile", label: "Public profile" },
-          { id: "pricing", label: "Pricing" },
-          { id: "subjects", label: "Subjects" },
-          { id: "calendar", label: "Calendar" },
-          { id: "availability", label: "Availability" },
-          { id: "time-off", label: "Time off" },
-          { id: "direct-deposit", label: "Direct deposit" },
-        ],
-      });
-    }
     return s;
   }, [isTutor, isClient]);
 
@@ -419,7 +480,7 @@ export default function AdminUserDetailPage() {
       </Button>
 
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">{profile.full_name}</h1>
           <p className="text-muted-foreground">{profile.email}</p>
@@ -434,7 +495,7 @@ export default function AdminUserDetailPage() {
         <div className="flex-1 min-w-0 space-y-6">
 
           {/* Account Info */}
-          <CollapsibleCard id="account" title="Account info">
+          <CollapsibleCard id="account" title="Personal info">
             <CardContent className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -453,16 +514,51 @@ export default function AdminUserDetailPage() {
                   <Input value={profile.email} readOnly disabled />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="edit-phone">Phone</Label>
-                  <Input id="edit-phone" type="tel" value={editPhone} onChange={(e) => setEditPhone(formatPhone(e.target.value))} />
-                </div>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
                   <Label htmlFor="edit-tz">Time zone</Label>
                   <TimeZonePicker value={editTimeZone} onChange={setEditTimeZone} />
                 </div>
+              </div>
+
+              {isTutor ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-phone">Phone (optional)</Label>
+                    <Input id="edit-phone" type="tel" value={editPhone} onChange={(e) => setEditPhone(formatPhone(e.target.value))} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Phone carrier</Label>
+                    <Select value={editPhoneCarrier} onValueChange={(v) => setEditPhoneCarrier(v ?? "")}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select carrier..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">Select carrier</SelectItem>
+                        {CARRIER_OPTIONS.map((c) => (
+                          <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      Required for text notifications when lessons are booked.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-phone">Phone (optional)</Label>
+                    <Input id="edit-phone" type="tel" value={editPhone} onChange={(e) => setEditPhone(formatPhone(e.target.value))} />
+                  </div>
+                </div>
+              )}
+
+              {isTutor && editPhone && !editPhoneCarrier && (
+                <div className="rounded-md border border-orange-400 bg-orange-50 px-4 py-3 text-sm text-orange-800">
+                  <strong>Text notifications disabled:</strong> Select a phone carrier above to receive SMS alerts when lessons are booked.
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Status</Label>
                   <Select
@@ -489,6 +585,44 @@ export default function AdminUserDetailPage() {
                   </Select>
                 </div>
               </div>
+
+              {tutorRecord && (
+                <>
+                  <Separator />
+                  <div className="space-y-3">
+                    <Label className="text-sm font-medium">Commission rate</Label>
+                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useDefaultCommission}
+                        onChange={(e) => {
+                          setUseDefaultCommission(e.target.checked);
+                          if (e.target.checked) setCommissionRate("");
+                        }}
+                        className="size-4 rounded border-input accent-primary cursor-pointer"
+                      />
+                      <span className="text-muted-foreground">
+                        Use default commission rate ({platformCommissionRate}%)
+                      </span>
+                    </label>
+                    {!useDefaultCommission && (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value={commissionRate}
+                          onChange={(e) => setCommissionRate(e.target.value)}
+                          placeholder={String(platformCommissionRate)}
+                          className="w-24"
+                        />
+                        <span className="text-sm text-muted-foreground">%</span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
 
               <Separator />
 
@@ -531,6 +665,11 @@ export default function AdminUserDetailPage() {
               </div>
             </CardContent>
           </CollapsibleCard>
+
+          {/* Public profile (tutor) */}
+          {isTutor && (
+            <TutorProfileContent targetProfileId={profile.id} hideNav hidePassword hidePersonalInfo />
+          )}
 
           {/* Learners */}
           {isClient && (
@@ -581,6 +720,7 @@ export default function AdminUserDetailPage() {
           <LessonDetailModal
             lessonId={selectedLessonId}
             onClose={() => setSelectedLessonId(null)}
+            userRole="superadmin"
           />
 
           {/* Payments */}
@@ -705,11 +845,6 @@ export default function AdminUserDetailPage() {
           </CollapsibleCard>
 
           <ChangePasswordForm profileId={profile.id} email={profile.email} sectionId="password" />
-
-          {/* Tutor Profile — rendered inline, sub-sections in outer nav accordion */}
-          {isTutor && (
-            <TutorProfileContent targetProfileId={profile.id} hideNav hidePassword />
-          )}
         </div>
       </div>
     </div>

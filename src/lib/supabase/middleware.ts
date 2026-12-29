@@ -36,7 +36,7 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
 
   // Public routes that don't require auth
-  const publicRoutes = ["/", "/login", "/signup", "/forgot-password", "/inquiry", "/auth/callback", "/auth/confirm", "/book"];
+  const publicRoutes = ["/", "/login", "/signup", "/forgot-password", "/reset-password", "/inquiry", "/auth/callback", "/auth/confirm", "/book"];
   const isPublicRoute = publicRoutes.some(
     (route) => path === route || path.startsWith("/auth/") || path.startsWith("/book") || path.startsWith("/tutor/") || path.startsWith("/browse") || path.startsWith("/apply") || path.startsWith("/tutor-setup")
   );
@@ -54,6 +54,20 @@ export async function updateSession(request: NextRequest) {
     url.pathname = "/login";
     url.searchParams.set("redirect", path);
     return NextResponse.redirect(url);
+  }
+
+  // Redirect clients hitting /dashboard to the client dashboard
+  if (user && isEmailVerified && path === "/dashboard") {
+    const { data: prof } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("user_id", user.id)
+      .single();
+    if (prof && prof.role !== "tutor" && prof.role !== "superadmin") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/client-dashboard";
+      return NextResponse.redirect(url);
+    }
   }
 
   // Redirect verified users away from auth pages (only if they have a profile)
@@ -78,11 +92,7 @@ export async function updateSession(request: NextRequest) {
     // No profile = let them through to auth pages (they may need to log in as a different user)
     if (profile) {
       const url = request.nextUrl.clone();
-      if (profile.role === "tutor" || profile.role === "superadmin") {
-        url.pathname = "/dashboard";
-      } else {
-        url.pathname = "/lessons";
-      }
+      url.pathname = "/dashboard";
       return NextResponse.redirect(url);
     }
   }

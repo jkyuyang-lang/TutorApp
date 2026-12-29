@@ -70,24 +70,14 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // Text the tutor via SMS
-        const { data: tutorProfileData } = await supabase
-          .from("profiles")
-          .select("phone, phone_carrier")
-          .eq("user_id", tutorData.profiles.user_id)
-          .single();
-        if (tutorProfileData?.phone) {
-          const smsMessage = `New lesson booked! ${booker?.full_name ?? "A student"} - ${subjectName} on ${dateStr} at ${timeStr}`;
-          try {
-            const sent = await sendSMS({
-              phone: tutorProfileData.phone,
-              message: smsMessage,
-              carrier: tutorProfileData.phone_carrier ?? undefined,
-            });
-            console.log("[notify] SMS sent:", sent);
-          } catch (err) {
-            console.error("[notify] SMS failed:", err);
-          }
+        // SMS the tutor
+        await notifySMS(supabase, tutorData.profiles.user_id,
+          `New lesson booked! ${booker?.full_name ?? "A student"} - ${subjectName} on ${dateStr} at ${timeStr}`);
+
+        // SMS the client
+        if (booker) {
+          await notifySMS(supabase, booker.user_id,
+            `Lesson booked! ${subjectName} with ${tutorData.profiles.full_name} on ${dateStr} at ${timeStr}`);
         }
 
         // Email the booker (from tutor's address)
@@ -105,6 +95,23 @@ export async function POST(req: NextRequest) {
             });
             await sendEmail({ to: bookerEmail, from: fromTutor, ...email });
           }
+        }
+
+        // Notify support
+        const supportEmail = process.env.SUPPORT_EMAIL ?? "support@tutoringhive.com";
+        {
+          const email = lessonBookedEmail({
+            recipientName: "Support",
+            otherPartyName: booker?.full_name ?? "A student",
+            subject: subjectName,
+            date: dateStr,
+            time: timeStr,
+            lessonId: lesson_id,
+            isForTutor: true,
+          });
+          await sendEmail({ to: supportEmail, ...email }).catch((err) =>
+            console.error("[notify] Support email failed:", err)
+          );
         }
         break;
       }
@@ -127,44 +134,59 @@ export async function POST(req: NextRequest) {
         const timeStr = formatTimeRange(start, end);
 
         const fromTutor = tutorFromAddress(tutorData.email_alias, tutorData.profiles.full_name);
-
-        // Notify the OTHER party (not the one who canceled)
         const isCanceledByTutor = canceled_by_profile_id !== lesson.booked_by;
-        const recipientProfileId = isCanceledByTutor ? lesson.booked_by : null;
-        const recipientTutorUserId = isCanceledByTutor ? null : tutorData.profiles.user_id;
 
-        if (recipientProfileId) {
-          // Tutor canceled → email client from tutor's address
-          const recipient = await getProfile(supabase, recipientProfileId);
-          if (recipient) {
-            const recipientEmail = await getUserEmail(supabase, recipient.user_id);
-            if (recipientEmail) {
-              const email = lessonCanceledEmail({
-                recipientName: recipient.full_name,
-                canceledByName: canceledBy?.full_name ?? "Someone",
-                subject: subjectName,
-                date: dateStr,
-                time: timeStr,
-                reason,
-                isLateCancel: is_late_cancel,
-              });
-              await sendEmail({ to: recipientEmail, from: fromTutor, ...email });
-            }
-          }
-        } else if (recipientTutorUserId) {
-          const recipientEmail = await getUserEmail(supabase, recipientTutorUserId);
-          if (recipientEmail) {
+        // Email the client
+        const booker = await getProfile(supabase, lesson.booked_by);
+        if (booker) {
+          const bookerEmail = await getUserEmail(supabase, booker.user_id);
+          if (bookerEmail) {
             const email = lessonCanceledEmail({
-              recipientName: tutorData.profiles.full_name,
-              canceledByName: canceledBy?.full_name ?? "A student",
+              recipientName: booker.full_name,
+              canceledByName: isCanceledByTutor
+                ? (canceledBy?.full_name ?? "Your tutor")
+                : "You",
               subject: subjectName,
               date: dateStr,
               time: timeStr,
               reason,
               isLateCancel: is_late_cancel,
             });
-            await sendEmail({ to: recipientEmail, ...email });
+            await sendEmail({ to: bookerEmail, from: fromTutor, ...email }).catch((err) =>
+              console.error("[notify] Client cancel email failed:", err)
+            );
           }
+        }
+
+        // Email the tutor
+        const tutorEmail = await getUserEmail(supabase, tutorData.profiles.user_id);
+        if (tutorEmail) {
+          const email = lessonCanceledEmail({
+            recipientName: tutorData.profiles.full_name,
+            canceledByName: isCanceledByTutor
+              ? "You"
+              : (canceledBy?.full_name ?? "A student"),
+            subject: subjectName,
+            date: dateStr,
+            time: timeStr,
+            reason,
+            isLateCancel: is_late_cancel,
+          });
+          await sendEmail({ to: tutorEmail, ...email }).catch((err) =>
+            console.error("[notify] Tutor cancel email failed:", err)
+          );
+        }
+
+        // SMS the tutor (if canceled by client)
+        if (!isCanceledByTutor) {
+          await notifySMS(supabase, tutorData.profiles.user_id,
+            `Lesson canceled: ${canceledBy?.full_name ?? "A student"} - ${subjectName} on ${dateStr} at ${timeStr}`);
+        }
+
+        // SMS the client (if canceled by tutor)
+        if (isCanceledByTutor && booker) {
+          await notifySMS(supabase, booker.user_id,
+            `Lesson canceled: ${subjectName} with ${tutorData.profiles.full_name} on ${dateStr} at ${timeStr}`);
         }
         break;
       }
@@ -192,7 +214,7 @@ export async function POST(req: NextRequest) {
         const isChangedByTutor = changed_by_profile_id !== lesson.booked_by;
 
         if (isChangedByTutor) {
-          // Tutor changed → email client from tutor's address
+          // Tutor changed → email + SMS client
           const booker = await getProfile(supabase, lesson.booked_by);
           if (booker) {
             const bookerEmail = await getUserEmail(supabase, booker.user_id);
@@ -208,8 +230,11 @@ export async function POST(req: NextRequest) {
               });
               await sendEmail({ to: bookerEmail, from: fromTutor, ...email });
             }
+            await notifySMS(supabase, booker.user_id,
+              `Lesson rescheduled: ${subjectName} with ${tutorData.profiles.full_name} - now ${dateStr} at ${timeStr}`);
           }
         } else {
+          // Client changed → email + SMS tutor
           const tutorEmail = await getUserEmail(supabase, tutorData.profiles.user_id);
           if (tutorEmail) {
             const email = lessonChangedEmail({
@@ -223,6 +248,8 @@ export async function POST(req: NextRequest) {
             });
             await sendEmail({ to: tutorEmail, ...email });
           }
+          await notifySMS(supabase, tutorData.profiles.user_id,
+            `Lesson rescheduled: ${changedBy?.full_name ?? "A student"} - ${subjectName} now ${dateStr} at ${timeStr}`);
         }
         break;
       }
@@ -240,36 +267,42 @@ export async function POST(req: NextRequest) {
         const sender = await getProfile(supabase, sender_profile_id);
         const tutorData = conv.tutors as unknown as { email_alias: string | null; profiles: { full_name: string; user_id: string } };
 
-        // Determine recipient (the other party)
-        const isSenderClient = sender_profile_id === conv.account_holder_id;
+        const client = await getProfile(supabase, conv.account_holder_id as string);
+        const fromTutor = tutorFromAddress(tutorData.email_alias, tutorData.profiles.full_name);
+        const senderName = sender?.full_name ?? "Someone";
 
-        if (isSenderClient) {
-          // Notify the tutor
-          const tutorEmail = await getUserEmail(supabase, tutorData.profiles.user_id);
-          if (tutorEmail) {
+        // Notify the tutor (if message is from client)
+        const isSentByClient = sender_profile_id === conv.account_holder_id;
+        const tutorEmail = await getUserEmail(supabase, tutorData.profiles.user_id);
+        if (tutorEmail) {
+          const email = newMessageEmail({
+            recipientName: tutorData.profiles.full_name,
+            senderName: isSentByClient ? senderName : "You",
+            preview: content,
+            conversationId: conversation_id,
+          });
+          await sendEmail({ to: tutorEmail, ...email });
+        }
+        if (isSentByClient) {
+          await notifySMS(supabase, tutorData.profiles.user_id,
+            `New message from ${senderName}: ${content.length > 100 ? content.slice(0, 100) + "…" : content}`);
+        }
+
+        // Notify the client (if message is from tutor)
+        if (client) {
+          const clientEmail = await getUserEmail(supabase, client.user_id);
+          if (clientEmail) {
             const email = newMessageEmail({
-              recipientName: tutorData.profiles.full_name,
-              senderName: sender?.full_name ?? "A student",
+              recipientName: client.full_name,
+              senderName: !isSentByClient ? senderName : "You",
               preview: content,
               conversationId: conversation_id,
             });
-            await sendEmail({ to: tutorEmail, ...email });
+            await sendEmail({ to: clientEmail, from: fromTutor, ...email });
           }
-        } else {
-          // Tutor sent → notify client from tutor's address
-          const fromTutor = tutorFromAddress(tutorData.email_alias, tutorData.profiles.full_name);
-          const client = await getProfile(supabase, conv.account_holder_id as string);
-          if (client) {
-            const clientEmail = await getUserEmail(supabase, client.user_id);
-            if (clientEmail) {
-              const email = newMessageEmail({
-                recipientName: client.full_name,
-                senderName: sender?.full_name ?? "Your tutor",
-                preview: content,
-                conversationId: conversation_id,
-              });
-              await sendEmail({ to: clientEmail, from: fromTutor, ...email });
-            }
+          if (!isSentByClient) {
+            await notifySMS(supabase, client.user_id,
+              `New message from ${senderName}: ${content.length > 100 ? content.slice(0, 100) + "…" : content}`);
           }
         }
         break;
@@ -311,4 +344,24 @@ function formatTimeRange(start: Date, end: Date) {
   const fmt = (d: Date) =>
     d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   return `${fmt(start)} – ${fmt(end)}`;
+}
+
+async function notifySMS(supabase: ReturnType<typeof createServiceClient>, userId: string, message: string) {
+  try {
+    const { data } = await supabase
+      .from("profiles")
+      .select("phone, phone_carrier")
+      .eq("user_id", userId)
+      .single();
+    if (data?.phone) {
+      const sent = await sendSMS({
+        phone: data.phone,
+        message,
+        carrier: data.phone_carrier ?? undefined,
+      });
+      console.log("[notify] SMS sent to", userId, ":", sent);
+    }
+  } catch (err) {
+    console.error("[notify] SMS failed for", userId, ":", err);
+  }
 }

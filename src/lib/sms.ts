@@ -25,17 +25,17 @@ export async function sendSMS({
   const authToken = process.env.TWILIO_AUTH_TOKEN;
   const fromNumber = process.env.TWILIO_FROM_NUMBER;
 
-  // Primary: Twilio
-  if (accountSid && authToken && fromNumber) {
-    const twilio = await import("twilio");
-    const client = twilio.default(accountSid, authToken);
-    await client.messages.create({
-      body: message,
-      from: fromNumber,
-      to: formatE164(phone),
-    });
-    return true;
-  }
+  // Primary: Twilio (disabled — re-enable when ready to pay per-message fees)
+  // if (accountSid && authToken && fromNumber) {
+  //   const twilio = await import("twilio");
+  //   const client = twilio.default(accountSid, authToken);
+  //   await client.messages.create({
+  //     body: message,
+  //     from: fromNumber,
+  //     to: formatE164(phone),
+  //   });
+  //   return true;
+  // }
 
   // Fallback: email-to-SMS carrier gateway (requires carrier selection)
   if (!carrier) return false;

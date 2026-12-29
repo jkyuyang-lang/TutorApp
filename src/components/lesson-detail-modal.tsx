@@ -3,10 +3,12 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { lessonStatusColors as statusColors } from "@/lib/status-colors";
+
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { BookButton } from "@/components/book-button";
+import { Label } from "@/components/ui/label";
+
 import { Textarea } from "@/components/ui/textarea";
 import { LessonDetailsContent } from "@/components/lesson-details-content";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -17,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { MessageCircle, Paperclip, X } from "lucide-react";
+import { calculateRefund, type CancellationPolicy } from "@/lib/refund-policy";
 
 interface Attachment {
   name: string;
@@ -34,6 +37,7 @@ interface ChatMessage {
 }
 
 interface LessonNote {
+  id?: string;
   covered: string | null;
   homework: string | null;
   next_steps: string | null;
@@ -43,10 +47,14 @@ interface LessonNote {
 interface LessonDetailModalProps {
   lessonId: string | null;
   onClose: () => void;
+  /** User role — controls tab labels, links, and lesson notes editing */
+  userRole?: "parent" | "tutor" | "superadmin";
+  /** Callback after lesson notes are saved (e.g., to refresh parent data) */
+  onNoteSaved?: () => void;
 }
 
 
-export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps) {
+export function LessonDetailModal({ lessonId, onClose, userRole = "parent", onNoteSaved }: LessonDetailModalProps) {
   const router = useRouter();
   const [profileId, setProfileId] = useState<string | null>(null);
   const [lesson, setLesson] = useState<Record<string, unknown> | null>(null);
@@ -64,6 +72,15 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
   const chatEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Lesson notes state (tutor/superadmin)
+  const [noteText, setNoteText] = useState("");
+  const [noteHomework, setNoteHomework] = useState("");
+  const [noteNextSteps, setNoteNextSteps] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [noteMessage, setNoteMessage] = useState<string | null>(null);
+
+  const isTutorSide = userRole === "tutor" || userRole === "superadmin";
+
   const loadLesson = useCallback(async () => {
     if (!lessonId) return;
     setLoading(true);
@@ -71,6 +88,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
     setChatMessages([]);
     setConversationId(null);
     setUnreadCount(0);
+    setNoteMessage(null);
 
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
@@ -90,9 +108,9 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
         *,
         subjects(name),
         learners(full_name),
-        tutors(id, slug, profile_id, meeting_link, profiles(full_name)),
-        lesson_notes(covered, homework, next_steps, status),
-        payments(amount_cents, status)
+        tutors(id, slug, profile_id, meeting_link, cancellation_policy, profiles(full_name)),
+        lesson_notes(id, covered, homework, next_steps, status),
+        payments(amount_cents, status, refunds(amount_cents, reason))
       `)
       .eq("id", lessonId)
       .single();
@@ -100,16 +118,39 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
     if (!lessonData) { setLoading(false); return; }
     setLesson(lessonData as Record<string, unknown>);
 
+    // Initialize lesson notes for tutor/admin
+    if (isTutorSide) {
+      const rawNotes = lessonData.lesson_notes;
+      const notesList = Array.isArray(rawNotes) ? rawNotes : rawNotes ? [rawNotes] : [];
+      const existingNote = notesList[0] as LessonNote | undefined;
+      setNoteText(existingNote?.covered ?? "");
+      setNoteHomework(existingNote?.homework ?? "");
+      setNoteNextSteps(existingNote?.next_steps ?? "");
+    }
+
     // Check unread count
     const tutorId = (lessonData.tutors as { id: string })?.id;
     if (tutorId) {
-      const { data: conv } = await supabase
-        .from("conversations")
-        .select("id")
-        .eq("tutor_id", tutorId)
-        .eq("account_holder_id", profile.id)
-        .single();
+      // For client: look up conversation by account_holder_id = profile.id
+      // For tutor/admin: look up conversation by tutor_id and account_holder_id = booked_by
+      let convQuery;
+      if (isTutorSide) {
+        convQuery = supabase
+          .from("conversations")
+          .select("id")
+          .eq("tutor_id", tutorId)
+          .eq("account_holder_id", lessonData.booked_by)
+          .single();
+      } else {
+        convQuery = supabase
+          .from("conversations")
+          .select("id")
+          .eq("tutor_id", tutorId)
+          .eq("account_holder_id", profile.id)
+          .single();
+      }
 
+      const { data: conv } = await convQuery;
       if (conv) {
         const { count } = await supabase
           .from("messages")
@@ -123,7 +164,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
     }
 
     setLoading(false);
-  }, [lessonId]);
+  }, [lessonId, isTutorSide]);
 
   useEffect(() => {
     if (lessonId) loadLesson();
@@ -136,18 +177,20 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
     const tutorId = (lesson.tutors as { id: string })?.id;
     if (!tutorId) { setChatLoading(false); return; }
 
+    const accountHolderId = isTutorSide ? (lesson.booked_by as string) : profileId;
+
     const { data: existing } = await supabase
       .from("conversations")
       .select("id")
       .eq("tutor_id", tutorId)
-      .eq("account_holder_id", profileId)
+      .eq("account_holder_id", accountHolderId)
       .single();
 
     let convId = existing?.id;
     if (!convId) {
       const { data: created } = await supabase
         .from("conversations")
-        .insert({ tutor_id: tutorId, account_holder_id: profileId })
+        .insert({ tutor_id: tutorId, account_holder_id: accountHolderId })
         .select("id")
         .single();
       convId = created?.id;
@@ -256,6 +299,56 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
+  async function handleNoteSave(publish: boolean) {
+    if (!lesson || !lessonId || !profileId) return;
+    setNoteSaving(true);
+    setNoteMessage(null);
+
+    const supabase = createClient();
+
+    const { data: tutor } = await supabase
+      .from("tutors").select("id").eq("profile_id", profileId).single();
+    if (!tutor) { setNoteSaving(false); return; }
+
+    const noteData = {
+      covered: noteText || null,
+      homework: noteHomework || null,
+      next_steps: noteNextSteps || null,
+      status: publish ? "published" : "draft",
+      published_at: publish ? new Date().toISOString() : null,
+    };
+
+    const rawNotes = lesson.lesson_notes;
+    const notesList = Array.isArray(rawNotes) ? rawNotes : rawNotes ? [rawNotes] : [];
+    const existingNoteId = (notesList[0] as LessonNote | undefined)?.id;
+
+    if (existingNoteId) {
+      const { error } = await supabase
+        .from("lesson_notes").update(noteData).eq("id", existingNoteId);
+      if (error) { setNoteMessage(`Error: ${error.message}`); }
+      else { setNoteMessage(publish ? "Notes published!" : "Draft saved."); }
+    } else {
+      const { error } = await supabase.from("lesson_notes").insert({
+        lesson_id: lessonId,
+        tutor_id: tutor.id,
+        ...noteData,
+      });
+      if (error) { setNoteMessage(`Error: ${error.message}`); }
+      else { setNoteMessage(publish ? "Notes published!" : "Draft saved."); }
+    }
+
+    if (publish) {
+      await supabase
+        .from("lessons")
+        .update({ status: "completed" })
+        .eq("id", lessonId)
+        .in("status", ["confirmed"]);
+    }
+
+    setNoteSaving(false);
+    onNoteSaved?.();
+  }
+
   if (!lessonId) return null;
 
   const renderContent = () => {
@@ -266,16 +359,160 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
     const start = new Date(lesson.starts_at as string);
     const end = new Date(lesson.ends_at as string);
     const now = new Date();
-    const isUpcoming = start > now && !["canceled", "late_cancel"].includes(lesson.status as string);
+    const isNotCanceled = !["canceled", "late_cancel"].includes(lesson.status as string);
+    const isUpcoming = start > now && isNotCanceled;
     const meetingLink = (lesson.meeting_link as string) || (lesson.tutors as { meeting_link: string | null })?.meeting_link;
-    const canJoin = isUpcoming && lesson.status === "confirmed" && start.getTime() - now.getTime() < 15 * 60 * 1000;
+    const isActive = now >= start && now <= end && lesson.status === "confirmed";
+    const canJoin = isActive || (isUpcoming && lesson.status === "confirmed" && start.getTime() - now.getTime() < 15 * 60 * 1000);
     const tutorData = lesson.tutors as { id: string; slug: string | null; profile_id: string; profiles: { full_name: string } } | null;
     const tutorProfile = tutorData?.profiles;
     const rawNotes = lesson.lesson_notes;
     const notes = Array.isArray(rawNotes) ? rawNotes as LessonNote[] : rawNotes ? [rawNotes as LessonNote] : [];
-    const publishedNote = notes.find((n) => n.status === "published");
-    const payments = lesson.payments as { amount_cents: number; status: string }[] | null;
-    const payment = payments?.[0];
+    const payments = lesson.payments as { amount_cents: number; status: string; refunds?: { amount_cents: number; reason: string | null }[] }[] | null;
+    const rawPayment = payments?.[0];
+    const refundTotal = rawPayment?.refunds?.reduce((sum, r) => sum + r.amount_cents, 0) || 0;
+    const isCanceled = ["canceled", "late_cancel"].includes(lesson.status as string);
+    const cancellationPolicy = (lesson.tutors as { cancellation_policy?: CancellationPolicy })?.cancellation_policy;
+
+    // Use stored refund data if available, otherwise reconstruct from cancellation policy
+    let paymentRefundReason: string | null = rawPayment?.refunds?.[0]?.reason ?? null;
+    let paymentRefundCents = refundTotal;
+    let paymentChargeCents = refundTotal > 0 ? (rawPayment?.amount_cents ?? 0) - refundTotal : 0;
+
+    if (isCanceled && rawPayment && rawPayment.amount_cents > 0 && refundTotal === 0 && cancellationPolicy) {
+      // No refund record but lesson is canceled — reconstruct from policy
+      const refundCalc = calculateRefund(cancellationPolicy, start, rawPayment.amount_cents);
+      paymentRefundReason = refundCalc.reason;
+      paymentRefundCents = refundCalc.refund_amount_cents;
+      paymentChargeCents = refundCalc.charge_amount_cents;
+    }
+
+    const payment = rawPayment ? {
+      amount_cents: rawPayment.amount_cents,
+      status: rawPayment.status,
+      refund_amount_cents: paymentRefundCents,
+      refund_reason: paymentRefundReason,
+      charge_amount_cents: paymentChargeCents,
+    } : undefined;
+
+    // Determine links based on role
+    let learnerName = (lesson.learners as { full_name: string })?.full_name;
+    let tutorHref: string | null = null;
+
+    if (userRole === "parent") {
+      tutorHref = tutorData ? `/tutor/${tutorData.slug || tutorData.id}` : null;
+    }
+    // For tutor/superadmin, learner/tutor links are handled via LessonDetailsContent overrides below
+
+    const detailsContent = (
+      <div className="space-y-3 py-2">
+        <LessonDetailsContent
+          subjectName={(lesson.subjects as { name: string })?.name}
+          learnerName={learnerName}
+          tutorName={isTutorSide && userRole === "superadmin" ? tutorProfile?.full_name : (userRole === "parent" ? tutorProfile?.full_name : undefined)}
+          tutorHref={userRole === "superadmin" && tutorData ? `/admin/users/${tutorData.profile_id}` : tutorHref}
+          startsAt={lesson.starts_at as string}
+          endsAt={lesson.ends_at as string}
+          format={lesson.format as string}
+          focusNotes={lesson.focus_notes as string | null}
+          status={lesson.status as string}
+          cancelReason={lesson.cancel_reason as string | null}
+          payment={payment}
+          lessonNotes={userRole === "parent" ? notes : undefined}
+        >
+          {meetingLink && lesson.status === "confirmed" && end > now && (
+            canJoin ? (
+              <Button className="w-full mt-1" size="md" render={<a href={meetingLink} target="_blank" rel="noopener noreferrer" />}>
+                Join lesson
+              </Button>
+            ) : isUpcoming ? (
+              <p className="rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground text-center">
+                Join button will appear 15 minutes before the lesson starts.
+              </p>
+            ) : null
+          )}
+        </LessonDetailsContent>
+
+        {/* Lesson Notes editing — tutor/admin only, after lesson end */}
+        {isTutorSide && end <= now && (
+          <div className="border-t pt-4 space-y-3">
+            <p className="text-sm font-medium">Lesson Notes</p>
+            {noteMessage && (
+              <div className={`rounded-md p-2 text-xs ${noteMessage.startsWith("Error") ? "bg-destructive/10 text-destructive" : "bg-green-500/10 text-green-700"}`}>
+                {noteMessage}
+              </div>
+            )}
+            <div className="space-y-2">
+              <Label className="text-xs">What we covered</Label>
+              <Textarea
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                rows={2}
+                placeholder="Topics and concepts covered..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Homework / Practice</Label>
+              <Textarea
+                value={noteHomework}
+                onChange={(e) => setNoteHomework(e.target.value)}
+                rows={2}
+                placeholder="Assignments or practice recommendations..."
+              />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">Next steps</Label>
+              <Textarea
+                value={noteNextSteps}
+                onChange={(e) => setNoteNextSteps(e.target.value)}
+                rows={2}
+                placeholder="Plan for the next session..."
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleNoteSave(false)}
+                disabled={noteSaving}
+              >
+                Save draft
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => handleNoteSave(true)}
+                disabled={noteSaving}
+                className="flex-1"
+              >
+                {noteSaving ? "Saving..." : notes[0]?.status === "published" ? "Update & publish" : "Publish to family"}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {isUpcoming && lesson.status === "confirmed" && (
+          <div className="flex gap-2 pt-3">
+            <Button size="sm" variant="outline" onClick={() => { onClose(); router.push(`/lessons/${lessonId}/reschedule`); }}>
+              Reschedule
+            </Button>
+            <Button size="sm" variant="destructive" onClick={() => { onClose(); router.push(`/lessons/${lessonId}/cancel`); }}>
+              Cancel lesson
+            </Button>
+          </div>
+        )}
+
+        {userRole === "parent" && ["completed", "canceled", "late_cancel", "no_show"].includes(lesson.status as string) && (
+          <BookButton className="w-full mt-2" variant="outline" href={`/book?tutor_id=${lesson.tutor_id}`}>
+            Book another lesson
+          </BookButton>
+        )}
+      </div>
+    );
+
+    const messageTabLabel = isTutorSide ? "Message Client" : "Message Tutor";
+    const emptyMessage = isTutorSide
+      ? "No messages yet. Start the conversation!"
+      : "No messages yet. Start the conversation with your tutor!";
 
     return (
       <Tabs
@@ -289,7 +526,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
           <TabsTrigger value="details">Details</TabsTrigger>
           <TabsTrigger value="messages" className="gap-1.5">
             <MessageCircle className="size-4" />
-            Message Tutor
+            {messageTabLabel}
             {unreadCount > 0 && (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">{unreadCount}</span>
             )}
@@ -297,50 +534,7 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
         </TabsList>
 
         <TabsContent value="details">
-          <div className="space-y-3 py-2">
-            <LessonDetailsContent
-              learnerName={(lesson.learners as { full_name: string })?.full_name}
-              tutorName={tutorProfile?.full_name}
-              tutorHref={tutorData ? `/tutor/${tutorData.slug || tutorData.id}` : null}
-              startsAt={lesson.starts_at as string}
-              endsAt={lesson.ends_at as string}
-              format={lesson.format as string}
-              meetingLink={meetingLink}
-              focusNotes={lesson.focus_notes as string | null}
-              status={lesson.status as string}
-              payment={payment}
-              lessonNotes={notes}
-            />
-
-            {canJoin && meetingLink && (
-              <Button className="w-full mt-2" size="md" render={<a href={meetingLink} target="_blank" rel="noopener noreferrer" />}>
-                Join lesson
-              </Button>
-            )}
-
-            {isUpcoming && !canJoin && meetingLink && lesson.status === "confirmed" && (
-              <p className="text-center text-xs text-muted-foreground py-2">
-                Join button will appear 15 minutes before the lesson starts.
-              </p>
-            )}
-
-            {isUpcoming && lesson.status === "confirmed" && (
-              <div className="flex gap-3 pt-2">
-                <Button size="sm" onClick={() => { onClose(); router.push(`/lessons/${lessonId}/reschedule`); }}>
-                  Reschedule
-                </Button>
-                <Button variant="destructive" size="sm" onClick={() => { onClose(); router.push(`/lessons/${lessonId}/cancel`); }}>
-                  Cancel lesson
-                </Button>
-              </div>
-            )}
-
-            {["completed", "canceled", "late_cancel", "no_show"].includes(lesson.status as string) && (
-              <Button className="w-full mt-2" variant="outline" onClick={() => { onClose(); router.push(`/book?tutor_id=${lesson.tutor_id}`); }}>
-                Book another lesson
-              </Button>
-            )}
-          </div>
+          {detailsContent}
         </TabsContent>
 
         <TabsContent value="messages" className="mt-2">
@@ -352,13 +546,20 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
                 <div className="flex-1 overflow-y-auto space-y-2 min-h-0">
                   {chatMessages.length === 0 && (
                     <p className="text-center text-sm text-muted-foreground py-8">
-                      No messages yet. Start the conversation with your tutor!
+                      {emptyMessage}
                     </p>
                   )}
                   {chatMessages.map((msg) => {
-                    const isMine = msg.sender_id === profileId;
+                    const isMine = userRole === "superadmin"
+                      ? msg.sender_id !== tutorData?.profile_id
+                      : msg.sender_id === profileId;
+                    const isTutorMsg = msg.sender_id === tutorData?.profile_id;
+                    const senderLabel = userRole === "superadmin"
+                      ? (isTutorMsg ? tutorProfile?.full_name ?? "Tutor" : learnerName ?? "Client")
+                      : (isMine ? "You" : (isTutorMsg ? tutorProfile?.full_name ?? "Tutor" : learnerName ?? "Client"));
                     return (
-                      <div key={msg.id} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
+                      <div key={msg.id} className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
+                        <p className={`text-[10px] font-medium text-muted-foreground mb-0.5 ${isMine ? "pr-1" : "pl-1"}`}>{senderLabel}</p>
                         <div
                           className={`max-w-[80%] rounded-2xl px-3 py-2 ${
                             isMine ? "bg-primary text-primary-foreground rounded-br-md" : "bg-muted rounded-bl-md"
@@ -439,22 +640,14 @@ export function LessonDetailModal({ lessonId, onClose }: LessonDetailModalProps)
 
   return (
     <Dialog open={!!lessonId} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-lg">
         <DialogHeader>
-          <div className="flex items-center justify-between pr-6">
-            <DialogTitle>
-              {lesson ? (lesson.subjects as { name: string })?.name ?? "Lesson Details" : "Lesson Details"}
-            </DialogTitle>
-            {lesson && (
-              <Badge variant="secondary" className={statusColors[lesson.status as string] || ""}>
-                {(lesson.status as string).replace("_", " ")}
-              </Badge>
-            )}
-          </div>
+          <DialogTitle>
+            {lesson ? <span className="font-normal">Booking ID: <span className="font-mono font-semibold">{(lesson.id as string).slice(0, 8)}</span></span> : "Lesson Details"}
+          </DialogTitle>
         </DialogHeader>
         {renderContent()}
       </DialogContent>
     </Dialog>
   );
 }
-

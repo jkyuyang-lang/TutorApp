@@ -34,7 +34,7 @@ export default async function ConfirmationPage({
       subjects(name),
       learners(full_name),
       tutors(
-        meeting_link,
+        id, slug, meeting_link,
         profiles(full_name)
       )
     `)
@@ -108,7 +108,7 @@ export default async function ConfirmationPage({
     }
   }
 
-  const tutorData = lesson.tutors as { profiles: { full_name: string }; meeting_link: string | null } | null;
+  const tutorData = lesson.tutors as { id: string; slug: string | null; profiles: { full_name: string }; meeting_link: string | null } | null;
   const meetingLink = (lesson.meeting_link as string) || tutorData?.meeting_link;
 
   return (
@@ -129,9 +129,11 @@ export default async function ConfirmationPage({
         </CardHeader>
         <CardContent>
           <LessonDetailsContent
+            bookingId={lesson.id}
             subjectName={(lesson.subjects as { name: string })?.name}
             learnerName={(lesson.learners as { full_name: string })?.full_name}
             tutorName={tutorData?.profiles?.full_name}
+            tutorHref={tutorData ? `/tutor/${tutorData.slug || tutorData.id}` : null}
             startsAt={lesson.starts_at}
             endsAt={lesson.ends_at}
             format={lesson.format}

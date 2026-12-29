@@ -25,7 +25,14 @@ export async function POST(req: NextRequest) {
   } = body;
 
   if (!tutor_id || !learner_id || !subject_id || !starts_at || !ends_at) {
-    return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    const missing = [];
+    if (!tutor_id) missing.push("tutor_id");
+    if (!learner_id) missing.push("learner_id");
+    if (!subject_id) missing.push("subject_id");
+    if (!starts_at) missing.push("starts_at");
+    if (!ends_at) missing.push("ends_at");
+    console.error("[hold] Missing fields:", missing, "body:", JSON.stringify(body));
+    return NextResponse.json({ error: `Missing required fields: ${missing.join(", ")}` }, { status: 400 });
   }
 
   // Get the booker's profile (use service client to bypass RLS for new users)

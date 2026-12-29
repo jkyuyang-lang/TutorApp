@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { loadStripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
@@ -18,7 +19,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { GradeLevelSelect } from "@/components/grade-level-select";
+import { Badge } from "@/components/ui/badge";
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!);
 
@@ -40,10 +50,137 @@ interface TutorSubject {
   subjects: { name: string; category: string };
 }
 
+interface AvailableTutor {
+  tutor_id: string;
+  tutor_subject_id: string;
+  tutor_name: string;
+  tutor_slug: string;
+  avatar_url: string | null;
+  bio: string | null;
+  education: string | null;
+  credentials: string | null;
+  years_experience: number | null;
+  all_subjects: string[];
+  levels: string[];
+  durations: number[];
+  prices: Record<string, number>;
+  format: string;
+}
+
+interface AvailableSubject {
+  subject_id: string;
+  name: string;
+  category: string;
+  tutors: AvailableTutor[];
+}
+
 interface SlotOption {
   starts_at: string;
   ends_at: string;
   format: string;
+}
+
+function TutorCard({
+  tutor,
+  subjectName,
+  selected,
+  onBook,
+}: {
+  tutor: AvailableTutor;
+  subjectName: string;
+  selected: boolean;
+  onBook: () => void;
+}) {
+  const initials = tutor.tutor_name
+    .split(" ")
+    .map((n) => n[0])
+    .join("");
+  const hourlyPrice = tutor.prices["60"] ?? null;
+  const otherSubjects = tutor.all_subjects.filter((s) => s !== subjectName);
+
+  return (
+    <Card className="overflow-hidden">
+      <CardContent className="p-6 sm:p-8">
+        <div className="flex flex-col sm:flex-row gap-6">
+          {/* Avatar + name + price */}
+          <div className="flex flex-col items-center sm:items-start gap-3 sm:w-48 shrink-0">
+            {tutor.avatar_url ? (
+              <img src={tutor.avatar_url} alt={tutor.tutor_name} className="h-20 w-20 rounded-full object-cover" />
+            ) : (
+              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 text-2xl font-bold text-primary">
+                {initials}
+              </div>
+            )}
+            <div className="text-center sm:text-left">
+              <h3 className="text-lg font-bold">{tutor.tutor_name}</h3>
+              {tutor.years_experience != null && (
+                <p className="text-xs text-muted-foreground">
+                  {tutor.years_experience}+ years experience
+                </p>
+              )}
+              {hourlyPrice != null && (
+                <p className="text-3xl font-bold mt-1">
+                  ${hourlyPrice}<span className="text-base font-normal text-muted-foreground">/hr</span>
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Details */}
+          <div className="flex-1 min-w-0">
+            {tutor.bio && (
+              <div className="flex gap-6 py-3 border-b">
+                <span className="w-28 shrink-0 text-sm font-medium text-muted-foreground pt-0.5">Bio</span>
+                <p className="text-sm leading-relaxed">{tutor.bio}</p>
+              </div>
+            )}
+
+            {tutor.education && (
+              <div className="flex gap-6 py-3 border-b">
+                <span className="w-28 shrink-0 text-sm font-medium text-muted-foreground">Education</span>
+                <p className="text-sm">{tutor.education}</p>
+              </div>
+            )}
+
+            {tutor.credentials && (
+              <div className="flex gap-6 py-3 border-b">
+                <span className="w-28 shrink-0 text-sm font-medium text-muted-foreground pt-0.5">Credentials</span>
+                <p className="text-sm">{tutor.credentials}</p>
+              </div>
+            )}
+
+            {tutor.levels.length > 0 && (
+              <div className="flex gap-6 py-3 border-b">
+                <span className="w-28 shrink-0 text-sm font-medium text-muted-foreground">Levels</span>
+                <p className="text-sm">{tutor.levels.join(", ")}</p>
+              </div>
+            )}
+
+            {otherSubjects.length > 0 && (
+              <div className="flex gap-6 py-3 border-b">
+                <span className="w-28 shrink-0 text-sm font-medium text-muted-foreground">Also teaches</span>
+                <p className="text-sm">{otherSubjects.join(", ")}</p>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="flex flex-wrap gap-3 pt-4">
+              <Button size="sm" onClick={onBook}>
+                Book a lesson
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                render={<Link href={`/tutor/${tutor.tutor_slug}?subject=${subjectName}`} />}
+              >
+                View profile
+              </Button>
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function BookingPage() {
@@ -59,6 +196,8 @@ export default function BookingPage() {
   const [userEmail, setUserEmail] = useState<string>("");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [learners, setLearners] = useState<Learner[]>([]);
+  const [availableSubjects, setAvailableSubjects] = useState<AvailableSubject[]>([]);
+  const [bookingMode, setBookingMode] = useState<"single" | "multi">("multi");
   const [tutorSubjects, setTutorSubjects] = useState<TutorSubject[]>([]);
   const [tutorId, setTutorId] = useState<string>("");
   const [tutorName, setTutorName] = useState<string | null>(null);
@@ -67,7 +206,8 @@ export default function BookingPage() {
 
   // Selections
   const [selectedLearner, setSelectedLearner] = useState<string>("");
-  const [selectedSubject, setSelectedSubject] = useState<string>("");
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(""); // subjects table ID
+  const [selectedSubject, setSelectedSubject] = useState<string>(""); // tutor_subjects ID
   const [selectedDuration, setSelectedDuration] = useState<number>(0);
   const [selectedSlot, setSelectedSlot] = useState<SlotOption | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -97,8 +237,10 @@ export default function BookingPage() {
   const [pendingRestore, setPendingRestore] = useState<{ duration: number } | null>(null);
   // Track auth-dependent step to apply after login confirmed
   const [pendingStep, setPendingStep] = useState<Step | null>(null);
+  const [isTutorBlocked, setIsTutorBlocked] = useState(false);
   // Track whether booking state was restored from sessionStorage
   const restoredFromSession = useRef(false);
+  const restoredTutorIdRef = useRef("");
 
   // Restore booking state from sessionStorage (survives auth redirects)
   useEffect(() => {
@@ -107,6 +249,10 @@ export default function BookingPage() {
       if (!saved) return;
       const state = JSON.parse(saved);
       restoredFromSession.current = true;
+      if (state.tutorId) {
+        setTutorId(state.tutorId);
+        restoredTutorIdRef.current = state.tutorId;
+      }
       if (state.selectedSubject) setSelectedSubject(state.selectedSubject);
       if (state.selectedDuration) setSelectedDuration(state.selectedDuration);
       if (state.selectedSlot) setSelectedSlot(state.selectedSlot);
@@ -164,46 +310,95 @@ export default function BookingPage() {
   const loadInitialData = useCallback(async () => {
     const supabase = createClient();
 
-    // Use tutor_id from query params (UUID or slug), or fall back to first tutor
     const paramTutorId = searchParams.get("tutor_id");
-    let tutorQuery = supabase.from("tutors").select("id");
+    const paramSubjectId = searchParams.get("subject_id");
+
+    // Load all subjects with tutor names via API (bypasses profiles RLS)
+    const bookingRes = await fetch("/api/booking-subjects");
+    const bookingData = await bookingRes.json();
+    const availSubjects: AvailableSubject[] = bookingData.subjects ?? [];
+    setAvailableSubjects(availSubjects);
+    const mode = (bookingData.bookingMode as "single" | "multi") || "multi";
+    setBookingMode(mode);
+
+    // Load tutor_subjects for downstream use (tutor-specific data for steps 2-4)
+    const { data: allTS } = await supabase
+      .from("tutor_subjects")
+      .select("id, tutor_id, subject_id, levels, format, durations, prices, subjects(id, name, category)")
+      .eq("active", true);
+
+    // If a specific tutor_id is provided, scope to that tutor
     if (paramTutorId) {
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paramTutorId);
-      tutorQuery = tutorQuery.eq(isUUID ? "id" : "slug", paramTutorId);
-    } else {
-      tutorQuery = tutorQuery.limit(1);
-    }
-    const { data: tutor } = await tutorQuery.single();
-
-    if (tutor) {
-      setTutorId(tutor.id);
-
-      // Fetch tutor name when a specific tutor is selected
-      if (paramTutorId) {
+      const { data: tutorData } = await supabase.from("tutors").select("id").eq(isUUID ? "id" : "slug", paramTutorId).single();
+      if (tutorData) {
+        setTutorId(tutorData.id);
         fetch(`/api/tutor-info?id=${encodeURIComponent(paramTutorId)}`)
           .then((r) => r.json())
           .then((d) => { if (d.name) setTutorName(d.name); })
           .catch(() => {});
-      }
 
-      const { data: subjects } = await supabase
-        .from("tutor_subjects")
-        .select("*, subjects(name, category)")
-        .eq("tutor_id", tutor.id)
-        .eq("active", true);
+        // Filter tutorSubjects to this tutor
+        const tsList = ((allTS ?? []) as unknown as (TutorSubject & { tutor_id: string })[]).filter((ts) => ts.tutor_id === tutorData.id);
+        setTutorSubjects(tsList);
 
-      const tsList = (subjects as TutorSubject[]) ?? [];
-      setTutorSubjects(tsList);
-
-      // Auto-select subject (only if no saved booking state)
-      if (!restoredFromSession.current) {
-        const paramSubjectId = searchParams.get("subject_id");
-        if (paramSubjectId) {
-          const match = tsList.find((ts) => ts.subject_id === paramSubjectId);
-          if (match) setSelectedSubject(match.id);
-        } else if (tsList.length === 1) {
-          setSelectedSubject(tsList[0].id);
+        if (!restoredFromSession.current) {
+          const match = paramSubjectId
+            ? tsList.find((ts) => ts.subject_id === paramSubjectId)
+            : null;
+          const resolved = match ?? (tsList.length === 1 ? tsList[0] : null);
+          if (resolved) {
+            setSelectedSubject(resolved.id);
+            // Subject known — advance directly to step 2 (slot picking)
+            const dur = resolved.durations.includes(60) ? 60 : (resolved.durations[0] ?? 60);
+            setSelectedDuration(dur);
+            loadSlotsForTutor(tutorData.id, dur);
+            setStep("slot");
+          }
         }
+      }
+    } else if (restoredFromSession.current && restoredTutorIdRef.current) {
+      // Session restored with a tutor — load their subjects so downstream steps work
+      const rTutorId = restoredTutorIdRef.current;
+      const tsList = ((allTS ?? []) as unknown as (TutorSubject & { tutor_id: string })[]).filter((ts) => ts.tutor_id === rTutorId);
+      setTutorSubjects(tsList);
+      // Also fetch tutor name
+      fetch(`/api/tutor-info?id=${encodeURIComponent(rTutorId)}`)
+        .then((r) => r.json())
+        .then((d) => { if (d.name) setTutorName(d.name); })
+        .catch(() => {});
+    } else if (!restoredFromSession.current && paramSubjectId) {
+      // In single-tutor mode, auto-select the tutor and skip to slot picking
+      if (mode === "single") {
+        const subjectEntry = availSubjects.find((s) => s.subject_id === paramSubjectId);
+        if (subjectEntry && subjectEntry.tutors.length > 0) {
+          const t = subjectEntry.tutors[0];
+          // Inline tutor selection (same as selectTutorForBooking)
+          setTutorId(t.tutor_id);
+          setTutorName(t.tutor_name);
+          setSelectedSubject("");
+          const { data: tsData } = await supabase
+            .from("tutor_subjects")
+            .select("*, subjects(name, category)")
+            .eq("tutor_id", t.tutor_id)
+            .eq("active", true);
+          if (tsData) {
+            setTutorSubjects(tsData as TutorSubject[]);
+            const match = tsData.find((ts: { subject_id: string }) => ts.subject_id === paramSubjectId);
+            const resolved = match ?? (tsData.length === 1 ? tsData[0] : null);
+            if (resolved) {
+              setSelectedSubject(resolved.id);
+              const dur = resolved.durations.includes(60) ? 60 : (resolved.durations[0] ?? 60);
+              setSelectedDuration(dur);
+              loadSlotsForTutor(t.tutor_id, dur);
+              setStep("slot");
+            }
+          }
+        } else {
+          setSelectedSubjectId(paramSubjectId);
+        }
+      } else {
+        setSelectedSubjectId(paramSubjectId);
       }
     }
 
@@ -232,6 +427,17 @@ export default function BookingPage() {
     } = await supabase.auth.getUser();
 
     if (user && user.email_confirmed_at) {
+      // Check if user is a tutor — block booking
+      const { data: roleData } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("user_id", user.id)
+        .single();
+      if (roleData?.role === "tutor") {
+        setIsTutorBlocked(true);
+        return;
+      }
+
       setUserEmail(user.email || "");
       // Use server-side API to find or create profile (bypasses RLS issues)
       const profileRes = await fetch("/api/auth/ensure-profile", { method: "POST" });
@@ -291,9 +497,18 @@ export default function BookingPage() {
       setCountdown(remaining);
       if (remaining <= 0) {
         clearInterval(interval);
+        // Cancel the expired hold in the database
+        if (holdLessonId) {
+          fetch(`/api/lessons/${holdLessonId}/cancel`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reason: "Hold expired" }),
+          }).catch(() => {});
+        }
         setError("Your hold has expired. Please start over.");
         setHoldLessonId(null);
         setHoldExpiresAt(null);
+        setClientSecret(null);
         setStep("subject");
       }
     }, 1000);
@@ -339,14 +554,32 @@ export default function BookingPage() {
     setSubmitting(true);
     setError(null);
 
+    // If tutorSubjects lost sync (e.g. HMR, auth redirect), reload from DB
+    let holdTutorId = tutorId;
+    let subjectId = selectedTutorSubject?.subject_id;
+    let tutorSubjectId = selectedTutorSubject?.id;
+    if ((!subjectId || !holdTutorId) && selectedSubject) {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from("tutor_subjects")
+        .select("id, subject_id, tutor_id")
+        .eq("id", selectedSubject)
+        .single();
+      if (data) {
+        subjectId = data.subject_id;
+        tutorSubjectId = data.id;
+        if (!holdTutorId) holdTutorId = data.tutor_id;
+      }
+    }
+
     const res = await fetch("/api/book/hold", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        tutor_id: tutorId,
+        tutor_id: holdTutorId,
         learner_id: selectedLearner,
-        subject_id: selectedTutorSubject?.subject_id,
-        tutor_subject_id: selectedTutorSubject?.id,
+        subject_id: subjectId,
+        tutor_subject_id: tutorSubjectId,
         starts_at: selectedSlot.starts_at,
         ends_at: selectedSlot.ends_at,
         format: selectedSlot.format,
@@ -375,7 +608,7 @@ export default function BookingPage() {
       initPayment();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, holdLessonId, savePaymentMethod, paymentMethod]);
+  }, [step, holdLessonId, paymentMethod]);
 
   // Create payment intent when entering review step
   async function initPayment() {
@@ -386,7 +619,7 @@ export default function BookingPage() {
       const res = await fetch("/api/book/create-payment-intent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lesson_id: holdLessonId, save_payment_method: savePaymentMethod }),
+        body: JSON.stringify({ lesson_id: holdLessonId }),
       });
 
       const data = await res.json();
@@ -448,6 +681,63 @@ export default function BookingPage() {
     router.push(`/book/confirmation/${holdLessonId}`);
   }
 
+  // Advance to slot step: load tutor subjects if needed, then load slots
+  async function advanceToSlotStep(forTutorId: string, forSubjectId: string, forDuration?: number) {
+    // Load tutor subjects and wait for result before advancing
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("tutor_subjects")
+      .select("*, subjects(name, category)")
+      .eq("tutor_id", forTutorId)
+      .eq("active", true);
+    if (data) setTutorSubjects(data as TutorSubject[]);
+
+    setSelectedSlot(null);
+    setSelectedDate(null);
+    // Find matching tutor subject to get durations
+    const matchTS = availableSubjects
+      .flatMap((s) => s.tutors)
+      .find((t) => t.tutor_id === forTutorId && t.tutor_subject_id === forSubjectId);
+    const durations = matchTS?.durations ?? [60];
+    const dur = forDuration || (durations.includes(60) ? 60 : durations[0]);
+    setSelectedDuration(dur);
+    loadSlotsForTutor(forTutorId, dur);
+    setStep("slot");
+  }
+
+  // Select a tutor from browse view — advance to step 2 if subject is known, else step 1
+  async function selectTutorForBooking(forTutorId: string, forTutorName: string, forSubjectId?: string) {
+    setTutorId(forTutorId);
+    setTutorName(forTutorName);
+    setSelectedSubject("");
+    // Load this tutor's subjects and wait for result
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("tutor_subjects")
+      .select("*, subjects(name, category)")
+      .eq("tutor_id", forTutorId)
+      .eq("active", true);
+    if (data) {
+      setTutorSubjects(data as TutorSubject[]);
+      // Auto-select the subject carried over from browse, or single subject
+      const match = forSubjectId
+        ? data.find((ts: { subject_id: string }) => ts.subject_id === forSubjectId)
+        : null;
+      const resolved = match ?? (data.length === 1 ? data[0] : null);
+      if (resolved) {
+        setSelectedSubject(resolved.id);
+        // Subject known — advance directly to step 2 (slot picking)
+        const dur = resolved.durations.includes(60) ? 60 : (resolved.durations[0] ?? 60);
+        setSelectedDuration(dur);
+        loadSlotsForTutor(forTutorId, dur);
+        setStep("slot");
+        return;
+      }
+    }
+    // Multiple subjects, no match — stay on step 1 so user can pick
+    setStep("subject");
+  }
+
   const selectedTutorSubject = tutorSubjects.find(
     (ts) => ts.id === selectedSubject
   );
@@ -474,45 +764,99 @@ export default function BookingPage() {
   // Available dates for the calendar
   const availableDates = new Set(Object.keys(slotsByDate));
 
+  if (isTutorBlocked) {
+    return (
+      <Dialog open onOpenChange={() => router.push("/tutor-lessons")}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Booking unavailable</DialogTitle>
+            <DialogDescription>
+              You cannot book your own lesson. Please log in with a client account to book a lesson.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => router.push("/tutor-lessons")}>
+              Go to my lessons
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      {step !== "subject" && (
+      {/* Back button — always visible */}
+      {step === "subject" && !tutorId && !selectedSubjectId && (
         <button
           type="button"
-          onClick={() => {
-            if (step === "slot") setStep("subject");
-            else if (step === "learner") setStep("slot");
-            else if (step === "review") setStep("learner");
-          }}
+          onClick={() => router.back()}
           className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
           Back
         </button>
       )}
-      <div>
-        <h1 className="text-2xl font-bold">{tutorName ? `Book a lesson with ${tutorName}` : "Find a Tutor"}</h1>
-        <p className="text-muted-foreground">
-          Step {stepNumber(step)} of 4 &mdash; {stepLabel(step)}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, " ")} timezone
-        </p>
-      </div>
 
-      {/* Progress bar */}
-      <div className="flex gap-1">
-        {(["subject", "slot", "learner", "review"] as Step[]).map(
-          (s, i) => (
-            <div
-              key={s}
-              className={`h-1.5 flex-1 rounded-full ${
-                i <= stepIndex(step) ? "bg-primary" : "bg-muted"
-              }`}
-            />
-          )
-        )}
-      </div>
+      {/* Show booking header + progress when in booking flow (tutor selected) */}
+      {(step !== "subject" || tutorId) && (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              if (step === "subject") {
+                router.back();
+              } else if (step === "slot") {
+                if (selectedSubjectId && !searchParams.get("tutor_id")) {
+                  // Came from browse view — go back to tutor list
+                  setTutorId("");
+                  setTutorName(null);
+                  setSelectedSubject("");
+                  setTutorSubjects([]);
+                  setStep("subject");
+                } else {
+                  setStep("subject");
+                }
+              }
+              else if (step === "learner") setStep("slot");
+              else if (step === "review") setStep("learner");
+            }}
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            Back
+          </button>
+          <div>
+            <h1 className="text-2xl font-bold">{tutorName ? `Book a lesson with ${tutorName}` : "Book a Lesson"}</h1>
+            {step !== "subject" && (
+              <>
+                <p className="text-muted-foreground">
+                  Step {stepNumber(step)} of 3 &mdash; {stepLabel(step)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, " ")} timezone
+                </p>
+              </>
+            )}
+          </div>
+
+          {/* Progress bar */}
+          {step !== "subject" && (
+          <div className="flex gap-1">
+            {BOOKING_STEPS.map(
+              (s, i) => (
+                <div
+                  key={s}
+                  className={`h-1.5 flex-1 rounded-full ${
+                    i <= stepIndex(step) ? "bg-primary" : "bg-muted"
+                  }`}
+                />
+              )
+            )}
+          </div>
+          )}
+        </>
+      )}
 
       {error && (
         <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
@@ -520,28 +864,78 @@ export default function BookingPage() {
         </div>
       )}
 
-      {/* Step 1: Select Subject */}
-      {step === "subject" && (
+      {/* Step 1: Select Subject & Tutor */}
+      {step === "subject" && (() => {
+        const preSelectedSubject = availableSubjects.find((s) => s.subject_id === selectedSubjectId);
+        const showTutorPickerOnly = !!preSelectedSubject && !searchParams.get("tutor_id") && !tutorId;
+
+        // When subject is pre-selected, show standalone tutor cards (like /browse page)
+        if (showTutorPickerOnly) {
+          return (
+            <div className="space-y-6">
+              <button
+                type="button"
+                onClick={() => router.back()}
+                className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                Back
+              </button>
+              <div>
+                <p className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-1">
+                  {preSelectedSubject.category}
+                </p>
+                <h2 className="text-3xl font-bold">{preSelectedSubject.name}</h2>
+                <p className="mt-2 text-muted-foreground">
+                  Find a tutor for {preSelectedSubject.name} and book a one-on-one lesson.
+                </p>
+              </div>
+              {preSelectedSubject.tutors.length === 0 ? (
+                <Card><CardContent className="p-6">
+                  <p className="text-sm text-muted-foreground text-center">No tutors available for this subject.</p>
+                </CardContent></Card>
+              ) : (
+                preSelectedSubject.tutors.map((t) => (
+                  <TutorCard
+                    key={t.tutor_id}
+                    tutor={t}
+                    subjectName={preSelectedSubject.name}
+                    selected={tutorId === t.tutor_id}
+                    onBook={() => selectTutorForBooking(t.tutor_id, t.tutor_name, preSelectedSubject.subject_id)}
+                  />
+                ))
+              )}
+            </div>
+          );
+        }
+
+        // When subject is selected via chips, show tutor cards below the subject picker
+        const inlineSubjectEntry = selectedSubjectId
+          ? availableSubjects.find((s) => s.subject_id === selectedSubjectId)
+          : null;
+
+        return (
+        <>
         <Card>
-          <CardHeader>
+          <CardHeader className="text-center">
             <CardTitle>Choose a subject</CardTitle>
-            <CardDescription>
-              What would you like to study?
-            </CardDescription>
+            <CardDescription>What would you like to study?</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {tutorSubjects.length === 0 ? (
+            {tutorId && tutorSubjects.length === 0 ? (
+              <p className="py-4 text-center text-muted-foreground">Loading subjects...</p>
+            ) : availableSubjects.length === 0 && tutorSubjects.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 No subjects available right now.
               </p>
-            ) : (
+            ) : tutorId && tutorSubjects.length > 0 ? (
+              /* Tutor selected — show their subjects */
               tutorSubjects.map((ts) => (
                 <button
                   key={ts.id}
                   type="button"
                   onClick={() => {
                     setSelectedSubject(ts.id);
-                    // Auto-select first duration if not already valid
                     if (!ts.durations.includes(selectedDuration)) {
                       setSelectedDuration(ts.durations.includes(60) ? 60 : (ts.durations[0] ?? 60));
                     }
@@ -562,35 +956,83 @@ export default function BookingPage() {
                   )}
                 </button>
               ))
+            ) : (
+              /* Show all subjects as rows grouped by category */
+              Object.entries(
+                availableSubjects.reduce<Record<string, AvailableSubject[]>>((acc, s) => {
+                  const cat = s.category || "Other";
+                  if (!acc[cat]) acc[cat] = [];
+                  acc[cat].push(s);
+                  return acc;
+                }, {})
+              ).map(([category, subjects]) => (
+                <div key={category}>
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">{category}</p>
+                  <div className="space-y-2 mb-4">
+                    {subjects.map((s) => (
+                      <button
+                        key={s.subject_id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSubjectId(s.subject_id);
+                          setTutorId("");
+                          setTutorName(null);
+                          setSelectedSubject("");
+                        }}
+                        className="w-full flex items-center justify-between rounded-lg border-2 border-muted px-4 py-3 text-left transition-colors hover:bg-gold-400/10 hover:border-gold-400/30"
+                      >
+                        <span className="font-medium">{s.name}</span>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-muted-foreground"><path d="m9 18 6-6-6-6"/></svg>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))
             )}
           </CardContent>
-          <CardFooter>
-            <Button
-              onClick={() => {
-                setSelectedSlot(null);
-                setSelectedDate(null);
-                const durations = selectedTutorSubject?.durations ?? [60];
-                const dur = selectedDuration || (durations.includes(60) ? 60 : durations[0]);
-                setSelectedDuration(dur);
-                if (tutorId) loadSlotsForTutor(tutorId, dur);
-                setStep("slot");
-              }}
-              disabled={!selectedSubject}
-              size="md" className="w-full"
-            >
-              Continue
-            </Button>
-          </CardFooter>
+          {/* Only show Continue for tutor_id-preselected flow */}
+          {tutorName && tutorSubjects.length > 0 && (
+            <CardFooter>
+              <Button
+                onClick={() => advanceToSlotStep(tutorId, selectedSubject, selectedDuration || undefined)}
+                disabled={!selectedSubject || !tutorId}
+                size="md" className="w-full"
+              >
+                Continue
+              </Button>
+            </CardFooter>
+          )}
         </Card>
-      )}
+
+        {/* Tutor cards shown below subject picker when a subject chip is selected */}
+        {inlineSubjectEntry && inlineSubjectEntry.tutors.length > 0 && (
+          <div className="space-y-6 mt-6">
+            <h2 className="text-xl font-bold">Available tutors for {inlineSubjectEntry.name}</h2>
+            {inlineSubjectEntry.tutors.map((t) => (
+              <TutorCard
+                key={t.tutor_id}
+                tutor={t}
+                subjectName={inlineSubjectEntry.name}
+                selected={tutorId === t.tutor_id}
+                onBook={() => selectTutorForBooking(t.tutor_id, t.tutor_name, inlineSubjectEntry.subject_id)}
+              />
+            ))}
+          </div>
+        )}
+        </>
+        );
+      })()}
 
       {/* Step 2: Pick a time — Calendar View */}
       {step === "slot" && (
         <Card>
           <CardHeader>
+            {selectedTutorSubject && (
+              <Badge className="w-fit text-sm px-3 py-1 mb-1">{selectedTutorSubject.subjects.name}</Badge>
+            )}
             <CardTitle>Pick a time</CardTitle>
             <CardDescription>
-              {selectedTutorSubject?.subjects.name} &mdash; choose your session length, then select a date and time.
+              Choose your session length, then select a date and time.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -693,7 +1135,7 @@ export default function BookingPage() {
 
             {selectedSlot && (
               <div className="space-y-3 border-t pt-4">
-                <Label>Focus notes (optional)</Label>
+                <Label>Notes for tutor (optional)</Label>
                 <Textarea
                   value={focusNotes}
                   onChange={(e) => setFocusNotes(e.target.value)}
@@ -716,8 +1158,12 @@ export default function BookingPage() {
               <Button
                 onClick={() => {
                   saveBookingState();
+                  const params = new URLSearchParams();
                   const paramTutorId = searchParams.get("tutor_id");
-                  const bookUrl = paramTutorId ? `/book?tutor_id=${paramTutorId}` : "/book";
+                  if (paramTutorId) params.set("tutor_id", paramTutorId);
+                  const paramSubjectId = searchParams.get("subject_id");
+                  if (paramSubjectId) params.set("subject_id", paramSubjectId);
+                  const bookUrl = params.toString() ? `/book?${params.toString()}` : "/book";
                   sessionStorage.setItem("authRedirect", bookUrl);
                   window.location.href = `/signup?redirect=${encodeURIComponent(bookUrl)}`;
                 }}
@@ -735,8 +1181,12 @@ export default function BookingPage() {
                 type="button"
                 onClick={() => {
                   saveBookingState();
+                  const params = new URLSearchParams();
                   const paramTutorId = searchParams.get("tutor_id");
-                  const bookUrl = paramTutorId ? `/book?tutor_id=${paramTutorId}` : "/book";
+                  if (paramTutorId) params.set("tutor_id", paramTutorId);
+                  const paramSubjectId = searchParams.get("subject_id");
+                  if (paramSubjectId) params.set("subject_id", paramSubjectId);
+                  const bookUrl = params.toString() ? `/book?${params.toString()}` : "/book";
                   sessionStorage.setItem("authRedirect", bookUrl);
                   window.location.href = `/login?redirect=${encodeURIComponent(bookUrl)}`;
                 }}
@@ -861,24 +1311,24 @@ export default function BookingPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="rounded-lg bg-gold-400/10 p-4 space-y-3">
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Learner</span>
+              <div className="flex gap-4 text-sm">
+                <span className="text-muted-foreground w-28 shrink-0">Learner</span>
                 <span className="font-medium">
                   {learners.find((l) => l.id === selectedLearner)?.full_name}
                 </span>
               </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Subject</span>
+              <div className="flex gap-4 text-sm">
+                <span className="text-muted-foreground w-28 shrink-0">Subject</span>
                 <span className="font-medium">
                   {selectedTutorSubject.subjects.name}
                 </span>
               </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Duration</span>
+              <div className="flex gap-4 text-sm">
+                <span className="text-muted-foreground w-28 shrink-0">Duration</span>
                 <span className="font-medium">{selectedDuration} minutes</span>
               </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Date</span>
+              <div className="flex gap-4 text-sm">
+                <span className="text-muted-foreground w-28 shrink-0">Date</span>
                 <span className="font-medium">
                   {new Date(selectedSlot.starts_at).toLocaleDateString(
                     undefined,
@@ -886,8 +1336,8 @@ export default function BookingPage() {
                   )}
                 </span>
               </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Time</span>
+              <div className="flex gap-4 text-sm">
+                <span className="text-muted-foreground w-28 shrink-0">Time</span>
                 <span className="font-medium">
                   {new Date(selectedSlot.starts_at).toLocaleTimeString(
                     undefined,
@@ -900,21 +1350,21 @@ export default function BookingPage() {
                   )}
                 </span>
               </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Format</span>
+              <div className="flex gap-4 text-sm">
+                <span className="text-muted-foreground w-28 shrink-0">Format</span>
                 <span className="font-medium capitalize">
                   {selectedSlot.format}
                 </span>
               </div>
               {focusNotes && (
-                <div className="text-sm">
-                  <span className="text-muted-foreground">Focus: </span>
+                <div className="flex gap-4 text-sm">
+                  <span className="text-muted-foreground w-28 shrink-0">Notes for tutor</span>
                   <span>{focusNotes}</span>
                 </div>
               )}
               {price > 0 && (
-                <div className="flex items-center justify-between border-t pt-3 mt-1">
-                  <span className="font-medium">Total</span>
+                <div className="flex items-center gap-4 border-t pt-3 mt-1">
+                  <span className="font-medium w-28 shrink-0">Total</span>
                   <span className="text-xl font-bold">${price}</span>
                 </div>
               )}
@@ -1042,10 +1492,7 @@ export default function BookingPage() {
                 <CheckoutForm
                   lessonId={holdLessonId!}
                   savePaymentMethod={savePaymentMethod}
-                  onSavePaymentMethodChange={(val) => {
-                    setSavePaymentMethod(val);
-                    setClientSecret(null);
-                  }}
+                  onSavePaymentMethodChange={setSavePaymentMethod}
                   onSuccess={(lessonId) => router.push(`/book/confirmation/${lessonId}`)}
                   onError={(msg) => setError(msg)}
                 />
@@ -1101,6 +1548,120 @@ export default function BookingPage() {
             )}
           </CardFooter>
         </Card>
+      )}
+    </div>
+  );
+}
+
+function BookingSubjectSearch({
+  tutorSubjects,
+  selectedSubject,
+  onSelect,
+}: {
+  tutorSubjects: TutorSubject[];
+  selectedSubject: string;
+  onSelect: (tsId: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  const lowerQuery = query.toLowerCase();
+  const filtered = query.length > 0
+    ? tutorSubjects.filter(
+        (ts) =>
+          ts.subjects.name.toLowerCase().includes(lowerQuery) ||
+          ts.subjects.category.toLowerCase().includes(lowerQuery)
+      )
+    : tutorSubjects;
+
+  // Group by category
+  const grouped: Record<string, TutorSubject[]> = {};
+  for (const ts of filtered) {
+    const cat = ts.subjects.category;
+    if (!grouped[cat]) grouped[cat] = [];
+    grouped[cat].push(ts);
+  }
+
+  const selectedTs = tutorSubjects.find((ts) => ts.id === selectedSubject);
+
+  return (
+    <div ref={wrapperRef} className="relative">
+      <div className="relative">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+        >
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+          onFocus={() => { if (selectedTs) { setQuery(""); } setOpen(true); }}
+          placeholder={selectedTs ? selectedTs.subjects.name : "Search for a subject..."}
+          className="h-10 w-full rounded-lg border border-input bg-white pl-10 pr-4 text-sm placeholder:text-muted-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+        />
+      </div>
+
+      {open && filtered.length > 0 && (
+        <div className="absolute left-0 right-0 top-full mt-1 max-h-72 overflow-y-auto rounded-lg bg-white shadow-xl ring-1 ring-black/10 z-50">
+          {Object.entries(grouped).map(([category, items]) => (
+            <div key={category}>
+              <div className="px-4 py-2 text-xs font-semibold text-navy-400 uppercase tracking-wider bg-gray-50 sticky top-0">
+                {category}
+              </div>
+              {items.map((ts) => (
+                <button
+                  key={ts.id}
+                  type="button"
+                  onClick={() => {
+                    onSelect(ts.id);
+                    setQuery(ts.subjects.name);
+                    setOpen(false);
+                  }}
+                  className={`w-full text-left px-4 py-2.5 text-sm transition-colors cursor-pointer ${
+                    selectedSubject === ts.id
+                      ? "bg-gold-50 font-medium"
+                      : "hover:bg-gold-50"
+                  }`}
+                >
+                  <span>{ts.subjects.name}</span>
+                  {ts.levels.length > 0 && (
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {ts.levels.join(", ")}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {open && query.length > 0 && filtered.length === 0 && (
+        <div className="absolute left-0 right-0 top-full mt-1 rounded-lg bg-white shadow-xl ring-1 ring-black/10 z-50 px-4 py-6 text-center text-sm text-muted-foreground">
+          No subjects found matching &ldquo;{query}&rdquo;
+        </div>
       )}
     </div>
   );
@@ -1167,7 +1728,12 @@ function CheckoutForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-4 relative">
+      {processing && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-white/80">
+          <p className="text-sm text-muted-foreground">Processing payment...</p>
+        </div>
+      )}
       <PaymentElement options={{ layout: "tabs" }} />
 
       <label className="flex items-center gap-2 text-sm cursor-pointer">
@@ -1190,8 +1756,10 @@ function CheckoutForm({
   );
 }
 
+const BOOKING_STEPS: Step[] = ["slot", "learner", "review"];
+
 function stepIndex(step: Step): number {
-  return ["subject", "slot", "learner", "review"].indexOf(step);
+  return BOOKING_STEPS.indexOf(step);
 }
 
 function stepNumber(step: Step): number {

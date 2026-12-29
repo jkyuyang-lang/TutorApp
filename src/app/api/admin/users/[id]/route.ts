@@ -21,7 +21,7 @@ export async function GET(
   // Profile
   const { data: profile, error: profileErr } = await supabase
     .from("profiles")
-    .select("id, user_id, role, full_name, phone, time_zone, status, created_at, updated_at")
+    .select("id, user_id, role, full_name, phone, phone_carrier, time_zone, status, created_at, updated_at")
     .eq("id", id)
     .single();
 
@@ -47,7 +47,8 @@ export async function GET(
       subjects(name),
       learners(full_name),
       tutors(id, profile_id, profiles(full_name)),
-      lesson_notes(id, covered, homework, next_steps, status, published_at)
+      lesson_notes(id, covered, homework, next_steps, status, published_at),
+      payments(amount_cents, status, refunds(amount_cents))
     `)
     .eq("booked_by", id)
     .not("status", "eq", "held")
@@ -94,6 +95,17 @@ export async function GET(
   }
   const tutors = Array.from(tutorMap.entries()).map(([tid, info]) => ({ id: tid, full_name: info.full_name, profile_id: info.profile_id }));
 
+  // Tutor record for this user (if they are a tutor)
+  let tutorRecord: { id: string; commission_rate: number | null } | null = null;
+  if (profile.role === "tutor" || profile.role === "superadmin") {
+    const { data: tr } = await supabase
+      .from("tutors")
+      .select("id, commission_rate")
+      .eq("profile_id", id)
+      .single();
+    tutorRecord = tr;
+  }
+
   // Financial summary
   const totalPaid = (payments || [])
     .filter((p) => p.status === "succeeded" || p.status === "partially_refunded" || p.status === "refunded")
@@ -108,6 +120,7 @@ export async function GET(
     refunds,
     conversations: conversations || [],
     tutors,
+    tutorRecord,
     financial: {
       total_paid_cents: totalPaid,
       total_refunded_cents: totalRefunded,
