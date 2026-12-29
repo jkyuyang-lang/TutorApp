@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { EmailOtpType } from "@supabase/supabase-js";
@@ -18,6 +18,14 @@ import {
 } from "@/components/ui/card";
 
 export default function AuthConfirmPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><LoadingPlaceholder /></div>}>
+      <AuthConfirmContent />
+    </Suspense>
+  );
+}
+
+function AuthConfirmContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [status, setStatus] = useState<"loading" | "recovery" | "error" | "done">("loading");
