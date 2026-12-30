@@ -30,6 +30,7 @@ import { ManageLearners } from "@/components/manage-learners";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { TutorProfileContent } from "@/app/(tutor)/profile/page";
 import { SectionNav } from "@/components/section-nav";
+import { AvatarUpload } from "@/components/avatar-upload";
 
 interface Profile {
   id: string;
@@ -155,6 +156,7 @@ export default function AdminUserDetailPage() {
   const [editPhoneCarrier, setEditPhoneCarrier] = useState("");
   const [editTimeZone, setEditTimeZone] = useState("");
   const [accountSaving, setAccountSaving] = useState(false);
+  const [accountMessage, setAccountMessage] = useState<string | null>(null);
 
   // Lesson table controls
   const [lessonFilter, setLessonFilter] = useState<LessonFilter>("");
@@ -223,8 +225,9 @@ export default function AdminUserDetailPage() {
 
   async function saveAccountInfo() {
     setAccountSaving(true);
+    setAccountMessage(null);
     const full_name = `${editFirstName.trim()} ${editLastName.trim()}`.trim();
-    await fetch("/api/admin/users", {
+    const res = await fetch("/api/admin/users", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -238,8 +241,15 @@ export default function AdminUserDetailPage() {
         } : {}),
       }),
     });
-    await loadData();
     setAccountSaving(false);
+    if (res.ok) {
+      setProfile((prev) => prev ? { ...prev, full_name, phone: editPhone || null, phone_carrier: editPhoneCarrier || null, time_zone: editTimeZone } : prev);
+      setAccountMessage("Changes saved.");
+      setTimeout(() => setAccountMessage(null), 3000);
+    } else {
+      setAccountMessage("Failed to save. Please try again.");
+      setTimeout(() => setAccountMessage(null), 5000);
+    }
   }
 
   const lessonColumns: Column<Lesson>[] = useMemo(() => [
@@ -497,6 +507,11 @@ export default function AdminUserDetailPage() {
           {/* Account Info */}
           <CollapsibleCard id="account" title="Personal info">
             <CardContent className="space-y-4">
+              <AvatarUpload
+                profileId={profile.id}
+                fullName={profile.full_name}
+                targetProfileId={profile.id}
+              />
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="edit-fname" required>First name</Label>
@@ -569,7 +584,9 @@ export default function AdminUserDetailPage() {
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ profile_id: profile.id, status: val }),
                       });
-                      loadData();
+                      setProfile((prev) => prev ? { ...prev, status: val } : prev);
+                      setAccountMessage("Status updated.");
+                      setTimeout(() => setAccountMessage(null), 3000);
                     }}
                   >
                     <SelectTrigger>
@@ -657,7 +674,12 @@ export default function AdminUserDetailPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2">
+              <div className="flex items-center justify-end gap-2">
+                {accountMessage && (
+                  <span className={`text-sm ${accountMessage.startsWith("Failed") ? "text-destructive" : "text-green-600"}`}>
+                    {accountMessage}
+                  </span>
+                )}
                 <Button variant="outline" size="sm" onClick={() => loadData()}>Cancel</Button>
                 <Button size="sm" onClick={saveAccountInfo} disabled={accountSaving}>
                   {accountSaving ? "Saving..." : "Save"}

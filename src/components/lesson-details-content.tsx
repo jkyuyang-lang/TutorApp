@@ -123,29 +123,28 @@ export function LessonDetailsContent({
           {status &&
             ["canceled", "late_cancel"].includes(status) &&
             (payment.refund_amount_cents ?? 0) > 0 && (
-              <div className="rounded-lg bg-muted/50 p-4 space-y-2">
-                <p className="text-sm font-medium">Refund details</p>
+              <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-green-100 text-green-600 shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+                  </div>
+                  <p className="text-base font-bold">Refund Confirmation</p>
+                </div>
                 {payment.refund_reason && (
                   <p className="text-sm text-muted-foreground">{payment.refund_reason}</p>
                 )}
-                <div className="flex justify-between text-sm">
-                  <span>Original payment</span>
-                  <span className="font-bold">{formatCurrency(payment.amount_cents)}</span>
-                </div>
-                <div className="flex justify-between text-sm font-medium">
-                  <span>Refund amount</span>
-                  <span className="font-bold text-green-600">
-                    +{formatCurrency(payment.refund_amount_cents!)}
-                  </span>
-                </div>
-                {(payment.charge_amount_cents ?? 0) > 0 && (
+                <div className="border-t border-black/10 pt-3 space-y-2">
                   <div className="flex justify-between text-sm">
-                    <span>Cancellation fee</span>
-                    <span className="font-bold text-destructive">
-                      {formatCurrency(payment.charge_amount_cents!)}
+                    <span>Original payment</span>
+                    <span className="font-bold">{formatCurrency(payment.amount_cents)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span>Refund amount ({Math.round((payment.refund_amount_cents! / payment.amount_cents) * 100)}%)</span>
+                    <span className="font-bold text-green-600">
+                      +{formatCurrency(payment.refund_amount_cents!)}
                     </span>
                   </div>
-                )}
+                </div>
               </div>
             )}
         </>

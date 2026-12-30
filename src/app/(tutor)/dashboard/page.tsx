@@ -30,6 +30,7 @@ import { MessageCircle, Paperclip, Trash2, X, Calendar, List } from "lucide-reac
 import Link from "next/link";
 import { LoadingPlaceholder } from "@/components/loading-placeholder";
 import { LessonDetailModal } from "@/components/lesson-detail-modal";
+import { LessonTile, type LessonTileData } from "@/components/lesson-tile";
 import { DataTable, type Column } from "@/components/data-table";
 import { lessonStatusColors, getLessonDisplayStatus, getLessonStatusLabel } from "@/lib/status-colors";
 import { formatCurrency, formatTimeRange } from "@/lib/format";
@@ -39,6 +40,7 @@ type LessonDisplayMode = "list" | "calendar";
 
 interface Lesson {
   id: string;
+  tutor_id: string;
   starts_at: string;
   ends_at: string;
   status: string;
@@ -241,7 +243,7 @@ export default function TutorDashboardPage() {
     let todayQ = supabase.from("lessons").select("id", { count: "exact", head: true })
       .gte("starts_at", today.toISOString()).lt("starts_at", tomorrow.toISOString()).neq("status", "held");
     let upcomingQ = supabase.from("lessons").select("id", { count: "exact", head: true })
-      .gte("starts_at", today.toISOString()).eq("status", "confirmed");
+      .gte("ends_at", today.toISOString()).eq("status", "confirmed");
     let inqQ = supabase.from("inquiries").select("id", { count: "exact", head: true }).eq("status", "new");
     let notesDraftQ = supabase.from("lesson_notes").select("id", { count: "exact", head: true }).eq("status", "draft");
     let noNotesQ = supabase.from("lessons").select("id", { count: "exact", head: true }).eq("status", "completed");
@@ -360,17 +362,17 @@ export default function TutorDashboardPage() {
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     const effectiveTutor = getEffectiveTutorId();
-    const lessonSelect = "id, starts_at, ends_at, status, format, focus_notes, meeting_link, cancel_reason, booked_by, subjects(name), learners(full_name), tutors(profile_id, meeting_link, profiles(full_name)), payments(amount_cents, status, created_at, refunds(amount_cents, created_at)), lesson_notes(id, covered, homework, next_steps, status)";
+    const lessonSelect = "id, tutor_id, starts_at, ends_at, status, format, focus_notes, meeting_link, cancel_reason, booked_by, subjects(name), learners(full_name), tutors(profile_id, meeting_link, profiles(full_name)), payments(amount_cents, status, created_at, refunds(amount_cents, created_at)), lesson_notes(id, covered, homework, next_steps, status)";
 
     if (view === "today") {
       let q = supabase.from("lessons").select(lessonSelect)
-        .gte("starts_at", today.toISOString()).lt("starts_at", tomorrow.toISOString()).neq("status", "held").order("starts_at");
+        .gte("starts_at", today.toISOString()).lt("starts_at", tomorrow.toISOString()).neq("status", "held").order("starts_at", { ascending: false });
       if (effectiveTutor) q = q.eq("tutor_id", effectiveTutor);
       const { data } = await q;
       setLessons((data as unknown as Lesson[]) ?? []);
     } else if (view === "upcoming") {
       let q = supabase.from("lessons").select(lessonSelect)
-        .gte("starts_at", today.toISOString()).in("status", ["confirmed", "completed", "canceled", "late_cancel", "no_show"]).order("starts_at");
+        .gte("ends_at", today.toISOString()).eq("status", "confirmed").order("starts_at", { ascending: false });
       if (effectiveTutor) q = q.eq("tutor_id", effectiveTutor);
       const { data } = await q;
       setLessons((data as unknown as Lesson[]) ?? []);
@@ -1412,21 +1414,9 @@ export default function TutorDashboardPage() {
       {activeView && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <h2 className="text-lg font-semibold">
-                {activeView === "today" ? "Today's Lessons" : activeView === "upcoming" ? "Upcoming Lessons" : activeView === "inquiries" ? "New Inquiries" : activeView === "notes" ? "Notes Due" : "Earnings"}
-              </h2>
-              {(activeView === "today" || activeView === "upcoming") && selectedLessons.size > 0 && (
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => { setBulkDeleteType("lessons"); setShowBulkDelete(true); }}
-                >
-                  <Trash2 className="mr-1 size-4" />
-                  Delete {selectedLessons.size}
-                </Button>
-              )}
-            </div>
+            <h2 className="text-lg font-semibold">
+              {activeView === "today" ? "Today's Lessons" : activeView === "upcoming" ? "Upcoming Lessons" : activeView === "inquiries" ? "New Inquiries" : activeView === "notes" ? "Notes Due" : "Earnings"}
+            </h2>
             {(activeView === "today" || activeView === "upcoming") ? (
               <div className="flex items-center rounded-md border">
                 <button
@@ -1452,80 +1442,27 @@ export default function TutorDashboardPage() {
               <p className="py-4 text-center text-sm text-muted-foreground">Loading...</p>
             ) : (activeView === "today" || activeView === "upcoming") ? (
               <>
-              {/* Mobile: top dropdown for status filter — only in list mode */}
-              {lessonDisplayMode === "list" && (() => {
-                const statusTabs = [
-                  { key: "all", label: "All", count: lessons.length },
-                  { key: "confirmed", label: "Confirmed", count: lessons.filter((l) => l.status === "confirmed").length },
-                  { key: "completed", label: "Completed", count: lessons.filter((l) => l.status === "completed").length },
-                  { key: "canceled", label: "Canceled", count: lessons.filter((l) => l.status === "canceled" || l.status === "late_cancel").length },
-                ];
-                return (
-                  <div className="lg:hidden mb-3">
-                    <Select value={statusFilter} onValueChange={setStatusFilter}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue>{statusTabs.find((t) => t.key === statusFilter)?.label} ({statusTabs.find((t) => t.key === statusFilter)?.count})</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {statusTabs.map((t) => (
-                          <SelectItem key={t.key} value={t.key}>
-                            {t.label} ({t.count})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                );
-              })()}
-              <div className="flex gap-8">
-                {/* Desktop: left sidebar status filter — only in list mode */}
-                {lessonDisplayMode === "list" && (
-                  <nav className="hidden lg:block sticky top-20 w-44 shrink-0 self-start space-y-1">
-                    {[
-                      { key: "all", label: "All", count: lessons.length },
-                      { key: "confirmed", label: "Confirmed", count: lessons.filter((l) => l.status === "confirmed").length },
-                      { key: "completed", label: "Completed", count: lessons.filter((l) => l.status === "completed").length },
-                      { key: "canceled", label: "Canceled", count: lessons.filter((l) => l.status === "canceled" || l.status === "late_cancel").length },
-                    ].map((t) => (
-                      <button
-                        key={t.key}
-                        type="button"
-                        onClick={() => setStatusFilter(t.key)}
-                        className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
-                          statusFilter === t.key
-                            ? "text-foreground font-medium"
-                            : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                        }`}
-                      >
-                        <span>{t.label}</span>
-                        <span className={`ml-2 rounded-full px-1.5 py-0.5 text-xs ${
-                          statusFilter === t.key
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted text-muted-foreground"
-                        }`}>
-                          {t.count}
-                        </span>
-                      </button>
-                    ))}
-                  </nav>
-                )}
-
-                <div className="flex-1 min-w-0">
-                {lessonDisplayMode === "calendar" ? (
-                  <LessonCalendar lessons={lessons} onSelect={(lesson) => openEdit(lesson as unknown as Record<string, unknown>, activeView)} />
-                ) : (
-                  <DataTable<Lesson>
-                    columns={lessonColumns}
-                    data={filteredLessons()}
-                    rowKey={(row) => row.id}
-                    onRowClick={(row) => openEdit(row as unknown as Record<string, unknown>, activeView)}
-                    rowClassName={(row) => selectedLessons.has(row.id) ? "bg-yellow-50" : ""}
-                    emptyMessage="No lessons found."
-                    defaultSort={{ key: "date", direction: "desc" }}
-                  />
-                )}
+              {lessonDisplayMode === "calendar" ? (
+                <LessonCalendar lessons={lessons} onSelect={(lesson) => openEdit(lesson as unknown as Record<string, unknown>, activeView)} />
+              ) : lessons.length === 0 ? (
+                <Card className="bg-white">
+                  <CardContent className="p-6 text-center text-sm text-muted-foreground">
+                    No lessons found.
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                  {lessons.map((lesson) => (
+                    <LessonTile
+                      key={lesson.id}
+                      lesson={lesson as unknown as LessonTileData}
+                      unreadCount={unreadCounts.get(lesson.id) ?? 0}
+                      isUpcoming={lesson.status === "confirmed" && new Date(lesson.starts_at) > new Date()}
+                      onClick={() => setDashboardLessonId(lesson.id)}
+                    />
+                  ))}
                 </div>
-              </div>
+              )}
               </>
             ) : activeView === "inquiries" ? (
               <>

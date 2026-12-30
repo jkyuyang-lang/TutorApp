@@ -10,7 +10,7 @@ export interface SearchableSubject {
   category: string;
 }
 
-export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "hero", buttonText = "Find a tutor" }: { subjects: SearchableSubject[]; dropdownDirection?: "up" | "down"; variant?: "hero" | "inline"; buttonText?: string }) {
+export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "hero", buttonText = "Find a tutor", bookingMode = "single" }: { subjects: SearchableSubject[]; dropdownDirection?: "up" | "down"; variant?: "hero" | "inline"; buttonText?: string; bookingMode?: "single" | "multi" }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<SearchableSubject | null>(null);
   const [open, setOpen] = useState(false);
@@ -100,7 +100,7 @@ export function SubjectSearch({ subjects, dropdownDirection = "up", variant = "h
             size="md"
             className={`${buttonClass} w-full sm:w-auto`}
             disabled={!selected}
-            render={selected ? <Link href={`/book?subject_id=${selected.id}`} /> : undefined}
+            render={selected ? <Link href={bookingMode === "multi" ? `/browse?subject=${selected.id}` : `/book?subject_id=${selected.id}`} /> : undefined}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"

@@ -25,13 +25,32 @@ export async function GET() {
     type: "card",
   });
 
-  const paymentMethods = methods.data.map((pm) => ({
-    id: pm.id,
-    brand: pm.card?.brand ?? "unknown",
-    last4: pm.card?.last4 ?? "****",
-    exp_month: pm.card?.exp_month,
-    exp_year: pm.card?.exp_year,
-  }));
+  // Deduplicate by fingerprint (exact same card) or brand+last4+expiry
+  const seen = new Set<string>();
+  const duplicateIds: string[] = [];
+  const paymentMethods: { id: string; brand: string; last4: string; exp_month: number | undefined; exp_year: number | undefined }[] = [];
+
+  for (const pm of methods.data) {
+    const key = pm.card?.fingerprint
+      ?? `${pm.card?.brand}-${pm.card?.last4}-${pm.card?.exp_month}-${pm.card?.exp_year}`;
+    if (seen.has(key)) {
+      duplicateIds.push(pm.id);
+      continue;
+    }
+    seen.add(key);
+    paymentMethods.push({
+      id: pm.id,
+      brand: pm.card?.brand ?? "unknown",
+      last4: pm.card?.last4 ?? "****",
+      exp_month: pm.card?.exp_month,
+      exp_year: pm.card?.exp_year,
+    });
+  }
+
+  // Detach duplicates in the background
+  for (const dupId of duplicateIds) {
+    stripe.paymentMethods.detach(dupId).catch(() => {});
+  }
 
   return NextResponse.json({ paymentMethods });
 }

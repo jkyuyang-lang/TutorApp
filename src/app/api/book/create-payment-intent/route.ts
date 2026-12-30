@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { lesson_id } = await req.json();
+  const { lesson_id, payment_method_id } = await req.json();
   if (!lesson_id) {
     return NextResponse.json({ error: "Missing lesson_id" }, { status: 400 });
   }
@@ -131,7 +131,26 @@ export async function POST(req: NextRequest) {
       paymentIntentParams.transfer_group = `lesson_${lesson_id}`;
     }
 
+    // If a saved payment method was provided, attach it and confirm immediately
+    if (payment_method_id) {
+      paymentIntentParams.payment_method = payment_method_id;
+      paymentIntentParams.confirm = true;
+      paymentIntentParams.off_session = true;
+      // Remove incompatible options when confirming with a saved card
+      delete paymentIntentParams.automatic_payment_methods;
+      delete (paymentIntentParams as Record<string, unknown>).payment_method_configuration;
+      delete paymentIntentParams.setup_future_usage;
+    }
+
     const paymentIntent = await stripe.paymentIntents.create(paymentIntentParams);
+
+    if (payment_method_id && paymentIntent.status === "succeeded") {
+      return NextResponse.json({
+        confirmed: true,
+        payment_intent_id: paymentIntent.id,
+        amount: amountCents,
+      });
+    }
 
     return NextResponse.json({
       clientSecret: paymentIntent.client_secret,

@@ -133,14 +133,27 @@ export async function GET() {
     });
   }
 
-  // Load booking mode setting
-  const { data: bmSetting } = await supabase
+  // Load booking mode and single tutor settings
+  const { data: appSettings } = await supabase
     .from("app_settings")
-    .select("value")
-    .eq("key", "booking_mode")
-    .single();
+    .select("key, value")
+    .in("key", ["booking_mode", "single_tutor_id"]);
 
-  const bookingMode = (bmSetting?.value as string) || "multi";
+  const settingsMap = new Map((appSettings ?? []).map((s) => [s.key, s.value]));
+  const bookingMode = (settingsMap.get("booking_mode") as string) || "multi";
+  const singleTutorId = settingsMap.get("single_tutor_id") as string | null;
 
-  return NextResponse.json({ subjects: Array.from(subjectMap.values()), bookingMode });
+  let subjects = Array.from(subjectMap.values());
+
+  // In single-tutor mode, filter to only the selected tutor's subjects
+  if (bookingMode === "single" && singleTutorId) {
+    subjects = subjects
+      .map((s) => ({
+        ...s,
+        tutors: s.tutors.filter((t) => t.tutor_id === singleTutorId),
+      }))
+      .filter((s) => s.tutors.length > 0);
+  }
+
+  return NextResponse.json({ subjects, bookingMode });
 }

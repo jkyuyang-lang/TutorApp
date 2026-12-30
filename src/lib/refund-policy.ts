@@ -7,6 +7,10 @@ export interface CancellationPolicy {
   full_refund_hours: number;
   partial_refund_pct: number;
   no_show_charge_pct: number;
+  reschedule_full_hours?: number;
+  reschedule_full_pct?: number;
+  reschedule_partial_hours?: number;
+  reschedule_partial_pct?: number;
 }
 
 export interface RefundResult {
@@ -73,6 +77,54 @@ export function calculateRefund(
     refund_amount_cents: refundAmount,
     charge_amount_cents: amountCents - refundAmount,
     reason: `Canceled ${Math.floor(hoursUntilLesson)} hours before the lesson — ${refundPct}% refund`,
+  };
+}
+
+/**
+ * Calculate the credit/fee for a reschedule.
+ * Uses reschedule-specific policy fields, falling back to cancellation fields.
+ */
+export function calculateReschedule(
+  policy: CancellationPolicy,
+  lessonStartsAt: Date,
+  amountCents: number,
+  rescheduledAt?: Date
+): RefundResult {
+  if (amountCents <= 0) {
+    return {
+      refund_pct: 100,
+      refund_amount_cents: 0,
+      charge_amount_cents: 0,
+      reason: "No payment was made",
+    };
+  }
+
+  const now = rescheduledAt ?? new Date();
+  const hoursUntilLesson =
+    (lessonStartsAt.getTime() - now.getTime()) / (1000 * 60 * 60);
+
+  const freeHours = policy.reschedule_full_hours ?? policy.full_refund_hours;
+  const freePct = policy.reschedule_full_pct ?? 100;
+  const lateHours = policy.reschedule_partial_hours ?? freeHours;
+  const latePct = policy.reschedule_partial_pct ?? policy.partial_refund_pct;
+
+  if (hoursUntilLesson >= freeHours) {
+    const creditAmount = Math.round((amountCents * freePct) / 100);
+    return {
+      refund_pct: freePct,
+      refund_amount_cents: creditAmount,
+      charge_amount_cents: amountCents - creditAmount,
+      reason: `Rescheduled ${Math.floor(hoursUntilLesson)} hours before the lesson — ${freePct}% credit`,
+    };
+  }
+
+  // Late reschedule
+  const creditAmount = Math.round((amountCents * latePct) / 100);
+  return {
+    refund_pct: latePct,
+    refund_amount_cents: creditAmount,
+    charge_amount_cents: amountCents - creditAmount,
+    reason: `Rescheduled ${Math.floor(hoursUntilLesson)} hours before the lesson — ${latePct}% credit`,
   };
 }
 

@@ -1,9 +1,10 @@
 export const lessonStatusColors: Record<string, string> = {
-  confirmed: "bg-green-100 text-green-800",
-  in_progress: "bg-purple-100 text-purple-800",
+  held: "bg-yellow-100 text-yellow-800",
+  confirmed: "bg-green-700 text-white",
+  in_progress: "bg-purple-700 text-white",
   completed: "bg-green-100 text-green-800",
   canceled: "bg-red-100 text-red-800",
-  late_cancel: "bg-orange-100 text-orange-800",
+  late_cancel: "bg-red-100 text-red-800",
   no_show: "bg-gray-100 text-gray-800",
 };
 
@@ -21,6 +22,7 @@ export function getLessonDisplayStatus(
 }
 
 const lessonStatusLabels: Record<string, string> = {
+  held: "Held",
   confirmed: "Booking confirmed",
   in_progress: "Lesson in progress",
   completed: "Lesson completed",

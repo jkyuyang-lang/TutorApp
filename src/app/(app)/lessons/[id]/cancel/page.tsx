@@ -69,13 +69,25 @@ export default function CancelLessonPage() {
       return;
     }
 
-    // Get payment amount
-    const { data: payment } = await supabase
+    // Get payment amount — check any status, not just "succeeded"
+    const { data: payments } = await supabase
       .from("payments")
       .select("amount_cents")
       .eq("lesson_id", lessonId)
-      .eq("status", "succeeded")
-      .single();
+      .not("status", "eq", "failed")
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    // Fall back to tutor_subject price if no payment record found
+    let paymentAmount = payments?.[0]?.amount_cents ?? 0;
+    if (paymentAmount === 0 && data.tutor_subject_id) {
+      const { data: ts } = await supabase
+        .from("tutor_subjects")
+        .select("price_cents")
+        .eq("id", data.tutor_subject_id)
+        .single();
+      paymentAmount = ts?.price_cents ?? 0;
+    }
 
     setLesson({
       id: data.id,
@@ -86,7 +98,7 @@ export default function CancelLessonPage() {
         (data.subjects as unknown as { name: string })?.name || "Lesson",
       learner_name:
         (data.learners as unknown as { full_name: string })?.full_name || "",
-      amount_cents: payment?.amount_cents ?? 0,
+      amount_cents: paymentAmount,
       policy:
         (
           data.tutors as unknown as {
@@ -118,7 +130,7 @@ export default function CancelLessonPage() {
       return;
     }
 
-    router.push(`/lessons/${lessonId}`);
+    router.push(`/lessons/${lessonId}?canceled=1`);
     router.refresh();
   }
 
@@ -165,28 +177,44 @@ export default function CancelLessonPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          {/* Policy summary */}
+          {lesson.policy && (
+            <div className="rounded-lg border border-muted bg-muted/30 p-4 space-y-1">
+              <p className="text-sm font-semibold mb-2">Cancellation policy</p>
+              <p className="text-sm text-muted-foreground">
+                • Cancel <span className="font-medium text-foreground">{lesson.policy.full_refund_hours}+ hours</span> before the lesson → <span className="font-medium text-green-700">100% refund</span>
+              </p>
+              <p className="text-sm text-muted-foreground">
+                • Cancel <span className="font-medium text-foreground">less than {lesson.policy.full_refund_hours} hours</span> before → <span className="font-medium text-yellow-700">{lesson.policy.partial_refund_pct}% refund</span>
+              </p>
+            </div>
+          )}
+
+          {/* Actual refund breakdown */}
           {refund && (
-            <div className="rounded-lg bg-muted/50 p-4 space-y-2">
-              <p className="text-sm font-medium">Refund details</p>
+            <div className={`rounded-lg p-4 space-y-2 ${refund.charge_amount_cents > 0 ? "border border-yellow-200 bg-yellow-50" : "border border-green-200 bg-green-50"}`}>
+              <p className="text-sm font-semibold">{refund.charge_amount_cents > 0 ? "Late cancellation fee applies" : "Full refund"}</p>
               <p className="text-sm text-muted-foreground">{refund.reason}</p>
-              <div className="flex justify-between text-sm">
-                <span>Original payment</span>
-                <span className="font-bold">${(lesson.amount_cents / 100).toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between text-sm font-medium">
-                <span>Refund amount</span>
-                <span className="font-bold text-green-600">
-                  +${(refund.refund_amount_cents / 100).toFixed(2)}
-                </span>
-              </div>
-              {refund.charge_amount_cents > 0 && (
+              <div className="border-t border-black/10 pt-2 mt-2 space-y-1">
                 <div className="flex justify-between text-sm">
-                  <span>Cancellation fee</span>
-                  <span className="font-bold text-destructive">
-                    ${(refund.charge_amount_cents / 100).toFixed(2)}
+                  <span>Original payment</span>
+                  <span className="font-bold">${(lesson.amount_cents / 100).toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span>Refund ({refund.refund_pct}%)</span>
+                  <span className="font-bold text-green-600">
+                    +${(refund.refund_amount_cents / 100).toFixed(2)}
                   </span>
                 </div>
-              )}
+                {refund.charge_amount_cents > 0 && (
+                  <div className="flex justify-between text-sm">
+                    <span>Cancellation fee ({100 - refund.refund_pct}%)</span>
+                    <span className="font-bold text-destructive">
+                      -${(refund.charge_amount_cents / 100).toFixed(2)}
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

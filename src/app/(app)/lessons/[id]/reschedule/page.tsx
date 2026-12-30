@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  calculateRefund,
+  calculateReschedule,
   type CancellationPolicy,
 } from "@/lib/refund-policy";
 import {
@@ -43,6 +43,7 @@ export default function RescheduleLessonPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [step, setStep] = useState<"info" | "pick">("info");
+  const [profileId, setProfileId] = useState<string | null>(null);
 
   // Original lesson data
   const [lessonData, setLessonData] = useState<{
@@ -65,6 +66,7 @@ export default function RescheduleLessonPage() {
   const [slotsLoading, setSlotsLoading] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<SlotOption | null>(null);
   const [focusNotes, setFocusNotes] = useState("");
+  const [tutorName, setTutorName] = useState("");
 
   const loadLesson = useCallback(async () => {
     const supabase = createClient();
@@ -73,10 +75,17 @@ export default function RescheduleLessonPage() {
     } = await supabase.auth.getUser();
     if (!user) return;
 
+    const { data: prof } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("user_id", user.id)
+      .single();
+    if (prof) setProfileId(prof.id);
+
     const { data } = await supabase
       .from("lessons")
       .select(
-        `*, subjects(name), tutors(cancellation_policy, buffer_minutes, min_notice_hours, booking_window_days, max_lessons_per_day, profiles(time_zone))`
+        `*, subjects(name), tutors(cancellation_policy, buffer_minutes, min_notice_hours, booking_window_days, max_lessons_per_day, profiles(time_zone, full_name))`
       )
       .eq("id", lessonId)
       .single();
@@ -91,12 +100,25 @@ export default function RescheduleLessonPage() {
         60000
     );
 
-    const { data: payment } = await supabase
+    // Get payment amount — check any status, not just "succeeded"
+    const { data: payments } = await supabase
       .from("payments")
       .select("amount_cents")
       .eq("lesson_id", lessonId)
-      .eq("status", "succeeded")
-      .single();
+      .not("status", "eq", "failed")
+      .order("created_at", { ascending: false })
+      .limit(1);
+
+    // Fall back to tutor_subject price if no payment record found
+    let paymentAmount = payments?.[0]?.amount_cents ?? 0;
+    if (paymentAmount === 0 && data.tutor_subject_id) {
+      const { data: ts } = await supabase
+        .from("tutor_subjects")
+        .select("price_cents")
+        .eq("id", data.tutor_subject_id)
+        .single();
+      paymentAmount = ts?.price_cents ?? 0;
+    }
 
     const tutorData = data.tutors as unknown as {
       cancellation_policy: CancellationPolicy;
@@ -104,9 +126,10 @@ export default function RescheduleLessonPage() {
       min_notice_hours: number;
       booking_window_days: number;
       max_lessons_per_day: number | null;
-      profiles: { time_zone: string };
+      profiles: { time_zone: string; full_name: string };
     };
 
+    setTutorName(tutorData?.profiles?.full_name || "");
     setLessonData({
       tutor_id: data.tutor_id,
       learner_id: data.learner_id,
@@ -118,11 +141,11 @@ export default function RescheduleLessonPage() {
       focus_notes: data.focus_notes || "",
       subject_name:
         (data.subjects as unknown as { name: string })?.name || "Lesson",
-      amount_cents: payment?.amount_cents ?? 0,
+      amount_cents: paymentAmount,
       policy: tutorData?.cancellation_policy ?? null,
       duration_min: durationMin,
     });
-    setFocusNotes(data.focus_notes || "");
+    setFocusNotes("");
     setLoading(false);
   }, [lessonId, router]);
 
@@ -225,7 +248,7 @@ export default function RescheduleLessonPage() {
     const cancelRes = await fetch(`/api/lessons/${lessonId}/cancel`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: "Rescheduled", is_reschedule: true }),
+      body: JSON.stringify({ reason: "Rescheduled", is_reschedule: true, reschedule_reason: focusNotes || null }),
     });
 
     if (!cancelRes.ok) {
@@ -247,7 +270,7 @@ export default function RescheduleLessonPage() {
         starts_at: selectedSlot.starts_at,
         ends_at: selectedSlot.ends_at,
         format: selectedSlot.format,
-        focus_notes: focusNotes || null,
+        focus_notes: lessonData.focus_notes || null,
       }),
     });
 
@@ -278,6 +301,25 @@ export default function RescheduleLessonPage() {
       .update({ rescheduled_to: holdData.lesson_id })
       .eq("id", lessonId);
 
+    // Step 5: Ensure payment record exists for the new lesson
+    // The confirm route may not create one if tutor_subject pricing isn't found
+    if (lessonData.amount_cents > 0 && profileId) {
+      const { count } = await supabase
+        .from("payments")
+        .select("id", { count: "exact", head: true })
+        .eq("lesson_id", holdData.lesson_id);
+
+      if (!count) {
+        await supabase.from("payments").insert({
+          lesson_id: holdData.lesson_id,
+          payer_id: profileId,
+          tutor_id: lessonData.tutor_id,
+          amount_cents: lessonData.amount_cents,
+          status: "succeeded",
+        });
+      }
+    }
+
     router.push(`/book/confirmation/${holdData.lesson_id}`);
   }
 
@@ -290,7 +332,7 @@ export default function RescheduleLessonPage() {
   const originalStart = new Date(lessonData.starts_at);
   const refund =
     lessonData.policy && lessonData.amount_cents > 0
-      ? calculateRefund(
+      ? calculateReschedule(
           lessonData.policy,
           originalStart,
           lessonData.amount_cents
@@ -344,17 +386,39 @@ export default function RescheduleLessonPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {refund && refund.charge_amount_cents > 0 && (
-              <div className="rounded-lg border border-yellow-200 bg-yellow-50 p-4 space-y-1">
-                <p className="text-sm font-medium text-yellow-800">
-                  Late reschedule fee applies
+            {/* Policy summary */}
+            {lessonData.policy && (
+              <div className="rounded-lg border border-muted bg-muted/30 p-4 space-y-1">
+                <p className="text-sm font-semibold mb-2">Reschedule policy</p>
+                <p className="text-sm text-muted-foreground">
+                  • Reschedule <span className="font-medium text-foreground">{lessonData.policy.reschedule_full_hours ?? lessonData.policy.full_refund_hours}+ hours</span> before the lesson → <span className="font-medium text-green-700">{lessonData.policy.reschedule_full_pct ?? 100}% credit applied</span>
                 </p>
-                <p className="text-sm text-yellow-700">{refund.reason}</p>
-                <p className="text-sm text-yellow-700">
-                  Fee: <span className="font-bold">${(refund.charge_amount_cents / 100).toFixed(2)}</span>
+                <p className="text-sm text-muted-foreground">
+                  • Reschedule <span className="font-medium text-foreground">less than {lessonData.policy.reschedule_full_hours ?? lessonData.policy.full_refund_hours} hours</span> before → <span className="font-medium text-yellow-700">{lessonData.policy.reschedule_partial_pct ?? lessonData.policy.partial_refund_pct}% credit applied</span>
                 </p>
               </div>
             )}
+
+            {/* Actual fee breakdown */}
+            {refund && (
+              <div className={`rounded-lg p-4 space-y-2 ${refund.charge_amount_cents > 0 ? "border border-yellow-200 bg-yellow-50" : "border border-green-200 bg-green-50"}`}>
+                <p className="text-sm font-semibold">{refund.charge_amount_cents > 0 ? "Late reschedule fee applies" : "Free reschedule"}</p>
+                <p className="text-sm text-muted-foreground">{refund.reason}</p>
+                <div className="border-t border-black/10 pt-2 mt-2 space-y-1">
+                  <div className="flex justify-between text-sm">
+                    <span>Original payment</span>
+                    <span className="font-bold">${(lessonData.amount_cents / 100).toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span>Credit applied ({refund.refund_pct}%)</span>
+                    <span className="font-bold text-green-600">
+                      +${(refund.refund_amount_cents / 100).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <p className="text-sm text-muted-foreground">
               Rescheduling will cancel the current lesson and book a new one at
               your chosen time. The same duration ({lessonData.duration_min}{" "}
@@ -381,7 +445,7 @@ export default function RescheduleLessonPage() {
       {step === "pick" && (
         <Card>
           <CardHeader>
-            <CardTitle>Pick a new time</CardTitle>
+            <CardTitle>Pick a new time{tutorName ? ` with ${tutorName}` : ""}</CardTitle>
             <CardDescription>
               Available {lessonData.duration_min}-minute slots
             </CardDescription>
@@ -446,7 +510,7 @@ export default function RescheduleLessonPage() {
                     )}
                   </p>
                 </div>
-                <Label>Update focus notes (optional)</Label>
+                <Label>Reason for reschedule (optional)</Label>
                 <Textarea
                   value={focusNotes}
                   onChange={(e) => setFocusNotes(e.target.value)}

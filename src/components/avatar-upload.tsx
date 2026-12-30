@@ -10,9 +10,11 @@ interface AvatarUploadProps {
   profileId: string;
   fullName: string;
   onUploaded?: (url: string) => void;
+  /** When set, uploads on behalf of this profile (superadmin only) */
+  targetProfileId?: string;
 }
 
-export function AvatarUpload({ profileId, fullName, onUploaded }: AvatarUploadProps) {
+export function AvatarUpload({ profileId, fullName, onUploaded, targetProfileId }: AvatarUploadProps) {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -56,6 +58,7 @@ export function AvatarUpload({ profileId, fullName, onUploaded }: AvatarUploadPr
 
     const formData = new FormData();
     formData.append("file", file);
+    if (targetProfileId) formData.append("profile_id", targetProfileId);
 
     const res = await fetch("/api/avatar", {
       method: "POST",
@@ -78,7 +81,12 @@ export function AvatarUpload({ profileId, fullName, onUploaded }: AvatarUploadPr
   async function removeAvatar() {
     setUploading(true);
     setError(null);
-    const res = await fetch("/api/avatar", { method: "DELETE" });
+    const res = await fetch("/api/avatar", {
+      method: "DELETE",
+      ...(targetProfileId
+        ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ profile_id: targetProfileId }) }
+        : {}),
+    });
     if (res.ok) {
       setAvatarUrl(null);
     }
@@ -160,11 +168,12 @@ export function AvatarUpload({ profileId, fullName, onUploaded }: AvatarUploadPr
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+              className="text-destructive hover:text-destructive"
               onClick={removeAvatar}
               disabled={uploading}
             >
-              <X className="size-4" />
+              <X className="size-4 mr-1" />
+              Remove
             </Button>
           )}
         </div>

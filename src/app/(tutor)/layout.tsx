@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { AppNav } from "@/components/app-nav";
+import { expireHolds } from "@/lib/expire-holds";
 
 export default async function TutorLayout({
   children,
@@ -13,6 +14,9 @@ export default async function TutorLayout({
   } = await supabase.auth.getUser();
 
   if (!user) redirect("/login");
+
+  // Release any expired lesson holds
+  expireHolds();
 
   const { data: profile } = await supabase
     .from("profiles")

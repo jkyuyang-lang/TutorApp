@@ -7,26 +7,16 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { LoadingPlaceholder } from "@/components/loading-placeholder";
 import { EmptyState } from "@/components/empty-state";
-import { formatShortDate, formatTime, formatCurrency } from "@/lib/format";
-import { lessonStatusColors, getLessonDisplayStatus, getLessonStatusLabel } from "@/lib/status-colors";
-import { Badge } from "@/components/ui/badge";
 import { BookOpen, Calendar, MessageCircle } from "lucide-react";
 import Link from "next/link";
-
-interface UpcomingLesson {
-  id: string;
-  starts_at: string;
-  ends_at: string;
-  status: string;
-  subjects: { name: string } | null;
-  learners: { full_name: string } | null;
-  tutors: { profiles: { full_name: string } | null } | null;
-}
+import { LessonTile, type LessonTileData } from "@/components/lesson-tile";
+import { LessonDetailModal } from "@/components/lesson-detail-modal";
 
 export default function ClientDashboardPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [upcomingLessons, setUpcomingLessons] = useState<UpcomingLesson[]>([]);
+  const [upcomingLessons, setUpcomingLessons] = useState<LessonTileData[]>([]);
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [stats, setStats] = useState({
     totalLessons: 0,
     upcomingCount: 0,
@@ -53,18 +43,19 @@ export default function ClientDashboardPage() {
     const { data: upcoming } = await supabase
       .from("lessons")
       .select(`
-        id, starts_at, ends_at, status,
+        id, starts_at, ends_at, status, format, tutor_id, meeting_link,
         subjects(name),
         learners(full_name),
-        tutors(profiles(full_name))
+        tutors(meeting_link, profiles(full_name)),
+        payments(amount_cents, status, created_at, refunds(amount_cents, created_at))
       `)
       .eq("booked_by", profile.id)
       .eq("status", "confirmed")
-      .gte("starts_at", now)
+      .gte("ends_at", now)
       .order("starts_at", { ascending: true })
       .limit(5);
 
-    setUpcomingLessons((upcoming as unknown as UpcomingLesson[]) ?? []);
+    setUpcomingLessons((upcoming as unknown as LessonTileData[]) ?? []);
 
     // Total lessons count
     const { count: totalCount } = await supabase
@@ -92,7 +83,7 @@ export default function ClientDashboardPage() {
 
     setStats({
       totalLessons: totalCount ?? 0,
-      upcomingCount: (upcoming as unknown as UpcomingLesson[])?.length ?? 0,
+      upcomingCount: (upcoming as unknown as LessonTileData[])?.length ?? 0,
       unreadMessages: unread,
     });
 
@@ -157,8 +148,8 @@ export default function ClientDashboardPage() {
       {/* Upcoming lessons */}
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold">Upcoming lessons</h2>
-        <Button variant="outline" size="sm" render={<Link href="/lessons" />}>
-          View all
+        <Button size="sm" render={<Link href="/book" />}>
+          Book a lesson
         </Button>
       </div>
 
@@ -173,41 +164,23 @@ export default function ClientDashboardPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
-          {upcomingLessons.map((lesson) => {
-            const start = new Date(lesson.starts_at);
-            const ds = getLessonDisplayStatus(lesson.status, lesson.starts_at, lesson.ends_at);
-            const statusStyle = lessonStatusColors[ds] || "";
-            return (
-              <Card
-                key={lesson.id}
-                className="bg-white hover:bg-yellow-50 transition-colors cursor-pointer"
-                onClick={() => router.push(`/lessons?detail=${lesson.id}`)}
-              >
-                <CardContent className="p-4 flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <div className="text-center min-w-[52px]">
-                      <p className="text-xs text-muted-foreground">{start.toLocaleDateString("en-US", { weekday: "short" })}</p>
-                      <p className="text-lg font-bold">{start.getDate()}</p>
-                    </div>
-                    <div>
-                      <p className="font-medium text-sm">
-                        {lesson.subjects?.name || "Lesson"}
-                        {lesson.learners?.full_name ? ` — ${lesson.learners.full_name}` : ""}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatTime(start)} · {lesson.tutors?.profiles?.full_name || "TBD"}
-                      </p>
-                    </div>
-                  </div>
-                  <Badge className={statusStyle}>{getLessonStatusLabel(ds)}</Badge>
-                </CardContent>
-              </Card>
-            );
-          })}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {upcomingLessons.map((lesson) => (
+            <LessonTile
+              key={lesson.id}
+              lesson={lesson}
+              isUpcoming
+              onClick={() => setSelectedLessonId(lesson.id)}
+            />
+          ))}
         </div>
       )}
 
+      <LessonDetailModal
+        lessonId={selectedLessonId}
+        onClose={() => setSelectedLessonId(null)}
+        role="client"
+      />
     </div>
   );
 }

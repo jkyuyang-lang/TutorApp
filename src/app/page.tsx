@@ -172,6 +172,15 @@ export default async function HomePage() {
 
   const activeTutorProfileIds = new Set((tutorProfiles ?? []).map((p) => p.id));
 
+  // Load booking mode and single tutor settings
+  const { data: bookingSettings } = await supabase
+    .from("app_settings")
+    .select("key, value")
+    .in("key", ["booking_mode", "single_tutor_id"]);
+  const bsMap = new Map((bookingSettings ?? []).map((s) => [s.key, s.value]));
+  const bookingMode = (bsMap.get("booking_mode") as string) || "multi";
+  const singleTutorId = bookingMode === "single" ? (bsMap.get("single_tutor_id") as string | null) : null;
+
   // Build a map: subject_id → { name, category, levels (merged), lowestPrice, tutorCount, sort orders }
   const subjectMap = new Map<string, {
     id: string;
@@ -189,6 +198,8 @@ export default async function HomePage() {
     // Skip tutor_subjects from non-tutor profiles
     const tsTutor = ts.tutors as unknown as { profile_id: string };
     if (!activeTutorProfileIds.has(tsTutor?.profile_id)) continue;
+    // In single-tutor mode, only include the selected tutor's subjects
+    if (singleTutorId && ts.tutor_id !== singleTutorId) continue;
     let entry = subjectMap.get(subj.id);
     if (!entry) {
       entry = {
@@ -215,13 +226,6 @@ export default async function HomePage() {
   const allSubjectsList = Array.from(subjectMap.values()).sort(
     (a, b) => a.categorySortOrder - b.categorySortOrder || a.sortOrder - b.sortOrder
   );
-  // Load booking mode
-  const { data: bmSetting } = await supabase
-    .from("app_settings")
-    .select("value")
-    .eq("key", "booking_mode")
-    .single();
-  const bookingMode = (bmSetting?.value as string) || "multi";
 
   // Load editable content from DB
   const { data: siteContentRows } = await supabase
@@ -539,7 +543,7 @@ export default async function HomePage() {
             <div className="mx-auto w-full max-w-6xl px-6">
               <div className="max-w-4xl">
                 <div className="flex items-start gap-10">
-                  {(hero.bioImage as string) && (
+                  {bookingMode === "single" && (hero.bioImage as string) && (
                     <div className="hidden md:block shrink-0 mt-[3.25rem]">
                       <div className="relative">
                         <img
@@ -561,7 +565,7 @@ export default async function HomePage() {
                   )}
                   <div className="space-y-6">
                     {/* Mobile bio image — above title */}
-                    {(hero.bioImage as string) && (
+                    {bookingMode === "single" && (hero.bioImage as string) && (
                       <div className="md:hidden flex mb-12">
                         <div className="relative">
                           <img
@@ -592,6 +596,7 @@ export default async function HomePage() {
                     <SubjectSearch
                       subjects={allSubjectsList.map((s) => ({ id: s.id, name: s.name, category: s.category }))}
                       buttonText={bookingMode === "single" ? "Book a lesson" : "Find a tutor"}
+                      bookingMode={bookingMode as "single" | "multi"}
                     />
                   </div>
               </div>

@@ -232,6 +232,9 @@ export default function BookingPage() {
   const [savePaymentMethod, setSavePaymentMethod] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<"card" | "zelle" | "venmo" | "paypal">("card");
   const [platformPaymentInfo, setPlatformPaymentInfo] = useState<Record<string, string>>({});
+  const [savedCards, setSavedCards] = useState<{ id: string; brand: string; last4: string; exp_month: number; exp_year: number }[]>([]);
+  const [selectedSavedCard, setSelectedSavedCard] = useState<string | null>(null);
+  const [savedCardProcessing, setSavedCardProcessing] = useState(false);
 
   // Track whether we need to restore slots after tutorId loads
   const [pendingRestore, setPendingRestore] = useState<{ duration: number } | null>(null);
@@ -437,7 +440,6 @@ export default function BookingPage() {
         setIsTutorBlocked(true);
         return;
       }
-
       setUserEmail(user.email || "");
       // Use server-side API to find or create profile (bypasses RLS issues)
       const profileRes = await fetch("/api/auth/ensure-profile", { method: "POST" });
@@ -602,10 +604,24 @@ export default function BookingPage() {
     setSubmitting(false);
   }
 
-  // Initialize payment when we enter review step with a hold (card only)
+  // Fetch saved payment methods and initialize payment when entering review step
   useEffect(() => {
-    if (step === "review" && holdLessonId && !clientSecret && !isFreeLesson && paymentMethod === "card") {
-      initPayment();
+    if (step === "review" && holdLessonId) {
+      // Fetch saved cards
+      fetch("/api/book/payment-methods")
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.payment_methods?.length) {
+            setSavedCards(data.payment_methods);
+            setSelectedSavedCard(data.payment_methods[0].id);
+          }
+        })
+        .catch(() => {});
+
+      // Initialize Stripe payment intent (card only)
+      if (!clientSecret && !isFreeLesson && paymentMethod === "card") {
+        initPayment();
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, holdLessonId, paymentMethod]);
@@ -636,6 +652,56 @@ export default function BookingPage() {
       }
     } catch {
       setError("Failed to connect to payment service. Please try again.");
+    }
+  }
+
+  // Pay with a saved card
+  async function handleSavedCardPayment() {
+    if (!holdLessonId || !selectedSavedCard) return;
+    setSavedCardProcessing(true);
+    setError(null);
+
+    try {
+      // Create payment intent with saved card — server confirms it immediately
+      const res = await fetch("/api/book/create-payment-intent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lesson_id: holdLessonId, payment_method_id: selectedSavedCard }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Payment failed. Please try another card.");
+        setSavedCardProcessing(false);
+        return;
+      }
+
+      if (data.confirmed) {
+        // Payment succeeded — confirm the booking
+        const confirmRes = await fetch("/api/book/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lesson_id: holdLessonId, payment_intent_id: data.payment_intent_id }),
+        });
+
+        const confirmData = await confirmRes.json();
+        if (!confirmRes.ok) {
+          setError(confirmData.error || "Payment succeeded but booking confirmation failed.");
+          setSavedCardProcessing(false);
+          return;
+        }
+
+        router.push(`/book/confirmation/${holdLessonId}`);
+      } else {
+        // Fallback: requires additional confirmation (e.g., 3DS)
+        setClientSecret(data.clientSecret);
+        setPaymentAmountCents(data.amount || 0);
+        setSelectedSavedCard(null);
+        setSavedCardProcessing(false);
+      }
+    } catch {
+      setError("Failed to process payment. Please try again.");
+      setSavedCardProcessing(false);
     }
   }
 
@@ -1433,75 +1499,131 @@ export default function BookingPage() {
               </div>
             )}
 
-            {/* Card payment form */}
-            {paymentMethod === "card" && clientSecret && (
-              <Elements
-                stripe={stripePromise}
-                options={{
-                  clientSecret,
-                  ...(userEmail ? { defaultValues: { billingDetails: { email: userEmail } } } : {}),
-                  appearance: {
-                    theme: "stripe",
-                    variables: {
-                      colorPrimary: "oklch(0.10 0.02 225)",
-                      colorBackground: "#ffffff",
-                      colorText: "oklch(0.10 0.02 225)",
-                      colorTextPlaceholder: "oklch(0.75 0.005 220)",
-                      colorDanger: "oklch(0.62 0.19 18)",
-                      fontFamily: '"Rubik", ui-sans-serif, system-ui, sans-serif',
-                      fontSizeBase: "14px",
-                      borderRadius: "8px",
-                      spacingUnit: "4px",
-                      spacingGridRow: "16px",
-                      spacingGridColumn: "16px",
-                    },
-                    rules: {
-                      ".Input": {
-                        border: "1px solid oklch(0.82 0.15 70)",
-                        boxShadow: "none",
-                        padding: "8px 10px",
-                        transition: "border-color 0.2s, box-shadow 0.2s",
-                      },
-                      ".Input:focus": {
-                        border: "1px solid oklch(0.78 0.11 110)",
-                        boxShadow: "0 0 0 3px oklch(0.78 0.11 110 / 0.5)",
-                      },
-                      ".Label": {
-                        color: "oklch(0.10 0.02 225)",
-                        fontWeight: "500",
-                        fontSize: "14px",
-                        marginBottom: "4px",
-                      },
-                      ".Tab": {
-                        border: "1px solid oklch(0.82 0.15 70)",
-                        boxShadow: "none",
-                      },
-                      ".Tab:hover": {
-                        backgroundColor: "oklch(0.97 0.04 80)",
-                        border: "1px solid oklch(0.82 0.15 70)",
-                      },
-                      ".Tab--selected": {
-                        border: "1px solid oklch(0.10 0.02 225)",
-                        boxShadow: "none",
-                        backgroundColor: "#ffffff",
-                      },
-                    },
-                  },
-                }}
-              >
-                <CheckoutForm
-                  lessonId={holdLessonId!}
-                  savePaymentMethod={savePaymentMethod}
-                  onSavePaymentMethodChange={setSavePaymentMethod}
-                  onSuccess={(lessonId) => router.push(`/book/confirmation/${lessonId}`)}
-                  onError={(msg) => setError(msg)}
-                />
-              </Elements>
-            )}
+            {/* Card payment — saved cards + new card form */}
+            {paymentMethod === "card" && !isFreeLesson && (
+              <div className="space-y-4">
+                {/* Saved cards */}
+                {savedCards.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">Saved cards</p>
+                    <div className="space-y-2">
+                      {savedCards.map((card) => (
+                        <button
+                          key={card.id}
+                          type="button"
+                          onClick={() => setSelectedSavedCard(card.id)}
+                          className={`w-full flex items-center gap-3 rounded-lg border-2 px-4 py-3 text-sm transition-colors text-left ${
+                            selectedSavedCard === card.id
+                              ? "border-gold-400 bg-gold-400/20"
+                              : "border-muted hover:bg-gold-400/10 hover:border-gold-400/30"
+                          }`}
+                        >
+                          <span className="font-medium capitalize">{card.brand}</span>
+                          <span className="text-muted-foreground">····</span>
+                          <span className="font-medium">{card.last4}</span>
+                          <span className="text-muted-foreground ml-auto text-xs">
+                            {String(card.exp_month).padStart(2, "0")}/{card.exp_year}
+                          </span>
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSavedCard(null)}
+                        className={`w-full flex items-center gap-3 rounded-lg border-2 px-4 py-3 text-sm transition-colors text-left ${
+                          selectedSavedCard === null
+                            ? "border-gold-400 bg-gold-400/20"
+                            : "border-muted hover:bg-gold-400/10 hover:border-gold-400/30"
+                        }`}
+                      >
+                        <span className="font-medium">Use a new card</span>
+                      </button>
+                    </div>
 
-            {paymentMethod === "card" && !clientSecret && !isFreeLesson && (
-              <div className="flex items-center justify-center py-4 text-sm text-muted-foreground">
-                Loading payment form...
+                    {/* Pay with saved card button */}
+                    {selectedSavedCard && (
+                      <Button
+                        onClick={handleSavedCardPayment}
+                        disabled={savedCardProcessing}
+                        size="md"
+                        className="w-full"
+                      >
+                        {savedCardProcessing ? "Processing..." : "Pay & Confirm"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                {/* New card form (shown when no saved card selected, or no saved cards at all) */}
+                {selectedSavedCard === null && clientSecret && (
+                  <Elements
+                    stripe={stripePromise}
+                    options={{
+                      clientSecret,
+                      ...(userEmail ? { defaultValues: { billingDetails: { email: userEmail } } } : {}),
+                      appearance: {
+                        theme: "stripe",
+                        variables: {
+                          colorPrimary: "oklch(0.10 0.02 225)",
+                          colorBackground: "#ffffff",
+                          colorText: "oklch(0.10 0.02 225)",
+                          colorTextPlaceholder: "oklch(0.75 0.005 220)",
+                          colorDanger: "oklch(0.62 0.19 18)",
+                          fontFamily: '"Rubik", ui-sans-serif, system-ui, sans-serif',
+                          fontSizeBase: "14px",
+                          borderRadius: "8px",
+                          spacingUnit: "4px",
+                          spacingGridRow: "16px",
+                          spacingGridColumn: "16px",
+                        },
+                        rules: {
+                          ".Input": {
+                            border: "1px solid oklch(0.82 0.15 70)",
+                            boxShadow: "none",
+                            padding: "8px 10px",
+                            transition: "border-color 0.2s, box-shadow 0.2s",
+                          },
+                          ".Input:focus": {
+                            border: "1px solid oklch(0.78 0.11 110)",
+                            boxShadow: "0 0 0 3px oklch(0.78 0.11 110 / 0.5)",
+                          },
+                          ".Label": {
+                            color: "oklch(0.10 0.02 225)",
+                            fontWeight: "500",
+                            fontSize: "14px",
+                            marginBottom: "4px",
+                          },
+                          ".Tab": {
+                            border: "1px solid oklch(0.82 0.15 70)",
+                            boxShadow: "none",
+                          },
+                          ".Tab:hover": {
+                            backgroundColor: "oklch(0.97 0.04 80)",
+                            border: "1px solid oklch(0.82 0.15 70)",
+                          },
+                          ".Tab--selected": {
+                            border: "1px solid oklch(0.10 0.02 225)",
+                            boxShadow: "none",
+                            backgroundColor: "#ffffff",
+                          },
+                        },
+                      },
+                    }}
+                  >
+                    <CheckoutForm
+                      lessonId={holdLessonId!}
+                      savePaymentMethod={savePaymentMethod}
+                      onSavePaymentMethodChange={setSavePaymentMethod}
+                      onSuccess={(lessonId) => router.push(`/book/confirmation/${lessonId}`)}
+                      onError={(msg) => setError(msg)}
+                    />
+                  </Elements>
+                )}
+
+                {selectedSavedCard === null && !clientSecret && (
+                  <div className="flex items-center justify-center py-4 text-sm text-muted-foreground">
+                    Loading payment form...
+                  </div>
+                )}
               </div>
             )}
 

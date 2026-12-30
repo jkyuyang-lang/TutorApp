@@ -150,7 +150,7 @@ export function DataTable<T>({
                 {columns.map((col) => (
                   <td
                     key={col.key}
-                    className={`px-2 py-1.5 ${alignClass(col.align)} ${col.cellClassName ?? ""}`}
+                    className={`px-2 py-1.5 align-top ${alignClass(col.align)} ${col.cellClassName ?? ""}`}
                   >
                     {col.render(row, index)}
                   </td>

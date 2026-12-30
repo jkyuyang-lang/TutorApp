@@ -6,7 +6,7 @@ import Link from "next/link";
 import { roleColors, userStatusColors } from "@/lib/status-colors";
 import { createClient } from "@/lib/supabase/client";
 import { formatPhone } from "@/lib/phone";
-import { Pencil, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -79,7 +79,9 @@ export default function AdminUsersPage() {
   // Role counts for tabs
   const [roleCounts, setRoleCounts] = useState<Record<string, number>>({});
 
-  // Delete confirmation
+  // Selection & delete
+  const [selectedUsers, setSelectedUsers] = useState<Set<string>>(new Set());
+  const [showBulkDelete, setShowBulkDelete] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<UserRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -183,10 +185,6 @@ export default function AdminUsersPage() {
     setShowModal(true);
   }
 
-  function openEdit(user: UserRecord) {
-    router.push(`/admin/users/${user.id}?tab=settings`);
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -217,6 +215,23 @@ export default function AdminUsersPage() {
     loadUsers();
   }
 
+  function toggleUserSelect(id: string) {
+    setSelectedUsers((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleAllUsers() {
+    if (selectedUsers.size === users.length && users.length > 0) {
+      setSelectedUsers(new Set());
+    } else {
+      setSelectedUsers(new Set(users.map((u) => u.id)));
+    }
+  }
+
   async function handleDelete() {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -238,6 +253,29 @@ export default function AdminUsersPage() {
     loadUsers();
   }
 
+  async function handleBulkDelete() {
+    setDeleting(true);
+    const targets = users.filter((u) => selectedUsers.has(u.id));
+    let failed = 0;
+
+    for (const target of targets) {
+      const isPending = target.id.startsWith("pending_");
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(isPending ? { user_id: target.user_id } : { profile_id: target.id }),
+      });
+      if (!res.ok) failed++;
+    }
+
+    if (failed > 0) alert(`${failed} user(s) failed to delete.`);
+    setSelectedUsers(new Set());
+    setShowBulkDelete(false);
+    setDeleting(false);
+    loadUsers();
+    loadRoleCounts();
+  }
+
   const showClientCols = activeTab === "" || activeTab === "client";
   const totalPages = Math.ceil(total / 25);
 
@@ -253,6 +291,28 @@ export default function AdminUsersPage() {
 
   const columns = useMemo<Column<UserRecord>[]>(() => {
     const cols: Column<UserRecord>[] = [
+      {
+        key: "checkbox",
+        label: "",
+        header: (
+          <input
+            type="checkbox"
+            checked={selectedUsers.size === users.length && users.length > 0}
+            onChange={toggleAllUsers}
+            className="size-4 rounded border-gray-300"
+          />
+        ),
+        render: (user) => (
+          <span onClick={(e) => e.stopPropagation()}>
+            <input
+              type="checkbox"
+              checked={selectedUsers.has(user.id)}
+              onChange={() => toggleUserSelect(user.id)}
+              className="size-4 rounded border-gray-300"
+            />
+          </span>
+        ),
+      },
       {
         key: "full_name",
         label: "Name",
@@ -324,61 +384,22 @@ export default function AdminUsersPage() {
       );
     }
 
-    cols.push(
-      {
-        key: "created_at",
-        label: "Joined",
-        sortable: true,
-        render: (user) => (
-          <span className="text-muted-foreground">
-            {new Date(user.created_at).toLocaleDateString(undefined, {
-              month: "short", day: "numeric", year: "numeric",
-            })}
-          </span>
-        ),
-        sortValue: (user) => user.created_at,
-      },
-      {
-        key: "actions",
-        label: "Actions",
-        sortable: false,
-        align: "right",
-        render: (user) => {
-          const isPending = user.id.startsWith("pending_");
-          return (
-            <div className="flex justify-end gap-1">
-              {!isPending && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 w-8 p-0"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openEdit(user);
-                  }}
-                >
-                  <Pencil className="size-4" />
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setDeleteTarget(user);
-                }}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            </div>
-          );
-        },
-      },
-    );
+    cols.push({
+      key: "created_at",
+      label: "Joined",
+      sortable: true,
+      render: (user) => (
+        <span className="text-muted-foreground">
+          {new Date(user.created_at).toLocaleDateString(undefined, {
+            month: "short", day: "numeric", year: "numeric",
+          })}
+        </span>
+      ),
+      sortValue: (user) => user.created_at,
+    });
 
     return cols;
-  }, [activeTab, showClientCols]);
+  }, [activeTab, showClientCols, selectedUsers, users]);
 
   if (!authorized) {
     return <p className="py-12 text-center text-muted-foreground">Loading...</p>;
@@ -388,12 +409,24 @@ export default function AdminUsersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">User management</h1>
-        <Button onClick={openCreate}>Add user</Button>
+        <div className="flex items-center gap-2">
+          {selectedUsers.size > 0 && (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => setShowBulkDelete(true)}
+            >
+              <Trash2 className="mr-1.5 size-4" />
+              Delete {selectedUsers.size} user{selectedUsers.size !== 1 ? "s" : ""}
+            </Button>
+          )}
+          <Button onClick={openCreate}>Add user</Button>
+        </div>
       </div>
 
       {/* Mobile: top dropdown */}
       <div className="lg:hidden">
-        <Select value={activeTab || "_all"} onValueChange={(v) => { setActiveTab((v === "_all" ? "" : v) as RoleTab); setPage(1); }}>
+        <Select value={activeTab || "_all"} onValueChange={(v) => { setActiveTab((v === "_all" ? "" : v) as RoleTab); setPage(1); setSelectedUsers(new Set()); }}>
           <SelectTrigger className="w-full">
             <SelectValue>{tabs.find((t) => t.key === activeTab)?.label} ({tabs.find((t) => t.key === activeTab)?.count})</SelectValue>
           </SelectTrigger>
@@ -414,7 +447,7 @@ export default function AdminUsersPage() {
             <button
               key={t.key}
               type="button"
-              onClick={() => { setActiveTab(t.key as RoleTab); setPage(1); }}
+              onClick={() => { setActiveTab(t.key as RoleTab); setPage(1); setSelectedUsers(new Set()); }}
               className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors ${
                 activeTab === t.key
                   ? "text-foreground font-medium"
@@ -448,6 +481,7 @@ export default function AdminUsersPage() {
             data={loading ? [] : users}
             rowKey={(user) => user.id}
             onRowClick={(user) => { if (!user.id.startsWith("pending_")) router.push(`/admin/users/${user.id}`); }}
+            rowClassName={(user) => selectedUsers.has(user.id) ? "bg-yellow-50" : ""}
             emptyMessage={loading ? "Loading..." : "No users found."}
             sortKey={sortBy}
             sortDirection={sortOrder}
@@ -576,7 +610,7 @@ export default function AdminUsersPage() {
         </div>
       )}
 
-      {/* Delete Confirmation */}
+      {/* Single Delete Confirmation */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setDeleteTarget(null)}>
           <Card className="w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
@@ -590,6 +624,26 @@ export default function AdminUsersPage() {
               <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>
               <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
                 {deleting ? "Deleting..." : "Delete"}
+              </Button>
+            </CardFooter>
+          </Card>
+        </div>
+      )}
+
+      {/* Bulk Delete Confirmation */}
+      {showBulkDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setShowBulkDelete(false)}>
+          <Card className="w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+            <CardHeader>
+              <CardTitle>Delete {selectedUsers.size} User{selectedUsers.size !== 1 ? "s" : ""}</CardTitle>
+              <CardDescription>
+                Are you sure you want to delete {selectedUsers.size} user{selectedUsers.size !== 1 ? "s" : ""}? This action cannot be undone.
+              </CardDescription>
+            </CardHeader>
+            <CardFooter className="justify-end gap-2">
+              <Button variant="outline" onClick={() => setShowBulkDelete(false)}>Cancel</Button>
+              <Button variant="destructive" onClick={handleBulkDelete} disabled={deleting}>
+                {deleting ? "Deleting..." : `Delete ${selectedUsers.size} user${selectedUsers.size !== 1 ? "s" : ""}`}
               </Button>
             </CardFooter>
           </Card>

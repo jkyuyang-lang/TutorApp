@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Trash2, Pencil, Check, X, Plus, GripVertical } from "lucide-react";
 import Link from "next/link";
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SectionNav } from "@/components/section-nav";
 import {
   DndContext,
@@ -186,13 +187,15 @@ export default function AdminSettingsPage() {
     min_notice_hours: number;
     booking_window_days: number;
     max_lessons_per_day: number | null;
-    cancellation_policy: { full_refund_hours: number; full_refund_pct?: number; partial_refund_hours?: number; partial_refund_pct: number; no_show_charge_pct: number };
+    cancellation_policy: { full_refund_hours: number; full_refund_pct?: number; partial_refund_hours?: number; partial_refund_pct: number; no_show_charge_pct: number; reschedule_full_hours?: number; reschedule_full_pct?: number; reschedule_partial_hours?: number; reschedule_partial_pct?: number };
   } | null>(null);
   const [policySaving, setPolicySaving] = useState(false);
   const [policyMessage, setPolicyMessage] = useState<string | null>(null);
 
   // Booking mode state
   const [bookingMode, setBookingMode] = useState<"single" | "multi">("multi");
+  const [singleTutorId, setSingleTutorId] = useState<string>("");
+  const [activeTutors, setActiveTutors] = useState<{ id: string; name: string }[]>([]);
   const [bookingModeSaving, setBookingModeSaving] = useState(false);
   const [bookingModeMessage, setBookingModeMessage] = useState<string | null>(null);
 
@@ -283,11 +286,27 @@ export default function AdminSettingsPage() {
         if (pm) setPmForm({ zelle: pm.zelle || "", venmo: pm.venmo || "", paypal: pm.paypal || "" });
         if (data.settings.tutor_commission_rate != null) setCommissionRate(data.settings.tutor_commission_rate as number);
         if (data.settings.booking_mode) setBookingMode(data.settings.booking_mode as "single" | "multi");
+        if (data.settings.single_tutor_id) setSingleTutorId(data.settings.single_tutor_id as string);
       }
       const policyData = await policiesRes.json();
       if (policiesRes.ok && policyData.policies) {
         setPolicySettings(policyData.policies);
       }
+
+      // Load active tutors for single-tutor dropdown
+      const supabase = createClient();
+      const { data: tutorsData } = await supabase
+        .from("tutors")
+        .select("id, profile_id, profiles!inner(full_name, role)")
+        .eq("profiles.role", "tutor");
+      if (tutorsData) {
+        const list = tutorsData.map((t) => ({
+          id: t.id,
+          name: (t.profiles as unknown as { full_name: string }).full_name,
+        })).sort((a, b) => a.name.localeCompare(b.name));
+        setActiveTutors(list);
+      }
+
       setLoading(false);
     }
     load();
@@ -734,6 +753,21 @@ export default function AdminSettingsPage() {
                 <p className="text-xs text-muted-foreground">
                   Single tutor mode skips tutor selection during booking — students go directly to picking a time slot.
                 </p>
+                {bookingMode === "single" && activeTutors.length > 0 && (
+                  <div className="space-y-1 pt-1">
+                    <Label className="text-xs">Select tutor</Label>
+                    <Select value={singleTutorId} onValueChange={setSingleTutorId}>
+                      <SelectTrigger className="max-w-[240px]">
+                        <SelectValue placeholder="Choose a tutor" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {activeTutors.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
                 {bookingModeMessage && (
                   <p className={`text-xs ${bookingModeMessage.startsWith("Error") ? "text-destructive" : "text-green-600"}`}>{bookingModeMessage}</p>
                 )}
@@ -774,6 +808,11 @@ export default function AdminSettingsPage() {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ key: "booking_mode", value: bookingMode }),
+                  }),
+                  fetch("/api/admin/settings", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ key: "single_tutor_id", value: singleTutorId || null }),
                   }),
                 ]);
                 setBookingRulesMessage("Booking rules, commission rate, and booking mode saved.");
@@ -899,6 +938,96 @@ export default function AdminSettingsPage() {
                     }
                   />
                   <span className="text-muted-foreground">% charged</span>
+                </div>
+              </div>
+
+              <div className="border-t pt-6">
+                <p className="text-base font-semibold mb-4">Reschedule policy</p>
+
+                {/* Reschedule — free window */}
+                <div className="space-y-2 mb-4">
+                  <p className="text-sm font-medium">Free reschedule</p>
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="text-muted-foreground">Reschedule</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      required
+                      className="w-20"
+                      value={policySettings.cancellation_policy.reschedule_full_hours ?? policySettings.cancellation_policy.full_refund_hours}
+                      onChange={(e) =>
+                        setPolicySettings({
+                          ...policySettings,
+                          cancellation_policy: {
+                            ...policySettings.cancellation_policy,
+                            reschedule_full_hours: parseInt(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                    <span className="text-muted-foreground">hours or more before the lesson = no fee (</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      required
+                      className="w-20"
+                      value={policySettings.cancellation_policy.reschedule_full_pct ?? 100}
+                      onChange={(e) =>
+                        setPolicySettings({
+                          ...policySettings,
+                          cancellation_policy: {
+                            ...policySettings.cancellation_policy,
+                            reschedule_full_pct: parseInt(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                    <span className="text-muted-foreground">% credit)</span>
+                  </div>
+                </div>
+
+                {/* Reschedule — late window */}
+                <div className="space-y-2">
+                  <p className="text-sm font-medium">Late reschedule</p>
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="text-muted-foreground">Reschedule under</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      required
+                      className="w-20"
+                      value={policySettings.cancellation_policy.reschedule_partial_hours ?? policySettings.cancellation_policy.reschedule_full_hours ?? policySettings.cancellation_policy.full_refund_hours}
+                      onChange={(e) =>
+                        setPolicySettings({
+                          ...policySettings,
+                          cancellation_policy: {
+                            ...policySettings.cancellation_policy,
+                            reschedule_partial_hours: parseInt(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                    <span className="text-muted-foreground">hours before =</span>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      required
+                      className="w-20"
+                      value={policySettings.cancellation_policy.reschedule_partial_pct ?? policySettings.cancellation_policy.partial_refund_pct}
+                      onChange={(e) =>
+                        setPolicySettings({
+                          ...policySettings,
+                          cancellation_policy: {
+                            ...policySettings.cancellation_policy,
+                            reschedule_partial_pct: parseInt(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                    <span className="text-muted-foreground">% credit</span>
+                  </div>
                 </div>
               </div>
             </CardContent>

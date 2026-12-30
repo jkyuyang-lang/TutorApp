@@ -240,9 +240,8 @@ function TutorLessonsContent() {
     { key: "upcoming", label: "Upcoming", count: upcomingLessons.length },
     { key: "pending", label: "Held", count: pendingLessons.length },
     { key: "notes_due", label: "Notes due", count: notesDueLessons.length },
-    { key: "past", label: "History", count: historyLessons.length },
     { key: "all", label: "All lessons", count: allLessons.length },
-  ], [upcomingLessons.length, pendingLessons.length, notesDueLessons.length, historyLessons.length, allLessons.length]);
+  ], [upcomingLessons.length, pendingLessons.length, notesDueLessons.length, allLessons.length]);
 
   function toggleAll() {
     if (selected.size === lessons.length) {

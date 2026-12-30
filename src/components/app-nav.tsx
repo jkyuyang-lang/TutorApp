@@ -19,6 +19,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { User } from "@supabase/supabase-js";
 import { roleColors } from "@/lib/status-colors";
+import { LessonDetailModal } from "@/components/lesson-detail-modal";
 
 interface Profile {
   id: string;
@@ -112,6 +113,74 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
     .slice(0, 2) || "?";
   const isTransparentTop = transparent && !scrolled;
   const isTransparentDark = isTransparentTop && transparentLight;
+
+  // Next upcoming lesson countdown
+  const [nextLessonAt, setNextLessonAt] = useState<Date | null>(null);
+  const [nextLessonEnd, setNextLessonEnd] = useState<Date | null>(null);
+  const [nextLessonId, setNextLessonId] = useState<string | null>(null);
+  const [nextLessonMeetingLink, setNextLessonMeetingLink] = useState<string | null>(null);
+  const [nextCountdown, setNextCountdown] = useState("");
+  const [canJoinNext, setCanJoinNext] = useState(false);
+  const [isLessonActive, setIsLessonActive] = useState(false);
+  const [showNextLessonModal, setShowNextLessonModal] = useState(false);
+  const [showNextLessonPopover, setShowNextLessonPopover] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!profile || profile.role !== "client") return;
+    const supabase = createClient();
+    supabase
+      .from("lessons")
+      .select("id, starts_at, ends_at, meeting_link, tutors(meeting_link)")
+      .eq("booked_by", profile.id)
+      .eq("status", "confirmed")
+      .gt("ends_at", new Date().toISOString())
+      .order("starts_at", { ascending: true })
+      .limit(1)
+      .then(({ data }) => {
+        if (data?.[0]) {
+          setNextLessonAt(new Date(data[0].starts_at));
+          setNextLessonEnd(new Date(data[0].ends_at));
+          setNextLessonId(data[0].id);
+          const link = (data[0].meeting_link as string) || (data[0].tutors as unknown as { meeting_link: string | null })?.meeting_link || null;
+          setNextLessonMeetingLink(link);
+        }
+      });
+  }, [profile]);
+
+  useEffect(() => {
+    if (!nextLessonAt) return;
+    function update() {
+      const now = Date.now();
+      const diff = nextLessonAt!.getTime() - now;
+      const isActive = nextLessonEnd && now >= nextLessonAt!.getTime() && now <= nextLessonEnd.getTime();
+      setIsLessonActive(!!isActive);
+      setCanJoinNext(!!isActive || (diff > 0 && diff < 15 * 60 * 1000));
+      if (diff <= 0) { setNextCountdown("Now"); return; }
+      const days = Math.floor(diff / 86400000);
+      const hours = Math.floor((diff % 86400000) / 3600000);
+      const minutes = Math.floor((diff % 3600000) / 60000);
+      const seconds = Math.floor((diff % 60000) / 1000);
+      if (days > 0) setNextCountdown(`${days}d ${hours}h ${minutes}m`);
+      else if (hours > 0) setNextCountdown(`${hours}h ${minutes}m ${seconds}s`);
+      else setNextCountdown(`${minutes}m ${seconds}s`);
+    }
+    update();
+    const interval = setInterval(update, 1000);
+    return () => clearInterval(interval);
+  }, [nextLessonAt, nextLessonEnd]);
+
+  // Close popover on outside click
+  useEffect(() => {
+    if (!showNextLessonPopover) return;
+    function handleClick(e: MouseEvent) {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setShowNextLessonPopover(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [showNextLessonPopover]);
 
   const loadUnread = useCallback(async () => {
     if (!profile) return;
@@ -312,9 +381,61 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
           </nav>
 
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" className={`relative ${isTransparentTop && !isTransparentDark ? "text-white hover:bg-white/10 hover:text-white" : ""}`} render={<Link href="/notifications" />}>
-            <BellIcon />
-          </Button>
+          {nextCountdown && canJoinNext ? (
+            /* Within 15 min or lesson active — green pill with countdown + Join inside */
+            <div className={`flex items-center gap-1 rounded-full pl-2 pr-1 py-1 text-xs font-bold ${
+              isLessonActive
+                ? isTransparentTop && !isTransparentDark
+                  ? "bg-white/90 text-purple-700"
+                  : "bg-purple-700 text-white"
+                : isTransparentTop && !isTransparentDark
+                  ? "bg-white/90 text-green-700"
+                  : "bg-green-700 text-white"
+            }`}>
+              <button
+                type="button"
+                onClick={() => setShowNextLessonModal(true)}
+                className="flex items-center gap-1.5 pr-1.5 cursor-pointer"
+              >
+                <BellIcon />
+                <span className="hidden sm:inline">
+                  {isLessonActive ? "It\u2019s your lesson time!" : `Starts in ${nextCountdown}`}
+                </span>
+                <span className="sm:hidden">{nextCountdown === "Now" ? "Now" : nextCountdown}</span>
+              </button>
+              {nextLessonMeetingLink && (
+                <a
+                  href={nextLessonMeetingLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 rounded-full bg-black text-gold-400 hover:bg-black/90 pl-2 pr-2.5 py-1 text-xs font-bold transition-colors"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" /></svg>
+                  <span className="hidden sm:inline">Join</span>
+                </a>
+              )}
+            </div>
+          ) : nextCountdown ? (
+            /* More than 15 min away — pill with message inside */
+            <button
+              type="button"
+              onClick={() => setShowNextLessonModal(true)}
+              className="flex flex-col items-start rounded-xl pl-3 pr-3 py-1.5 text-xs font-bold transition-colors cursor-pointer bg-green-700 text-white hover:bg-green-800"
+            >
+              <span className="flex items-center gap-1.5">
+                <BellIcon />
+                <span className="hidden sm:inline">Next lesson in {nextCountdown}</span>
+                <span className="sm:hidden">{nextCountdown}</span>
+              </span>
+              <span className="text-[10px] font-normal text-green-200 hidden sm:block">
+                Join button appears 15 min before the lesson
+              </span>
+            </button>
+          ) : (
+            <Button variant="ghost" size="sm" className={`relative ${isTransparentTop && !isTransparentDark ? "text-white hover:bg-white/10 hover:text-white" : ""}`} render={<Link href="/notifications" />}>
+              <BellIcon />
+            </Button>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger openOnHover delay={0} render={<button type="button" className={`group flex items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${isTransparentTop && !isTransparentDark ? "text-white" : ""}`} />}>
               <Avatar className="h-7 w-7">
@@ -402,6 +523,12 @@ export function AppNav({ user, profile, transparent, transparentLight }: { user:
       </div>,
       document.body
     )}
+
+    {/* Next lesson detail modal */}
+    <LessonDetailModal
+      lessonId={showNextLessonModal ? nextLessonId : null}
+      onClose={() => setShowNextLessonModal(false)}
+    />
     </>
   );
 }

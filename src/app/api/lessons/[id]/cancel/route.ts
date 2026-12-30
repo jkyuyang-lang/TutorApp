@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { stripe } from "@/lib/stripe";
-import { calculateRefund, type CancellationPolicy } from "@/lib/refund-policy";
+import { calculateRefund, calculateReschedule, type CancellationPolicy } from "@/lib/refund-policy";
 import { removeLessonFromCalendar } from "@/lib/calendar";
 import { notify } from "@/lib/notify";
 
@@ -19,7 +19,7 @@ export async function POST(
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { reason, is_reschedule } = await req.json().catch(() => ({ reason: "", is_reschedule: false }));
+  const { reason, is_reschedule, reschedule_reason } = await req.json().catch(() => ({ reason: "", is_reschedule: false, reschedule_reason: null }));
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -67,20 +67,26 @@ export async function POST(
   const now = new Date();
   const hoursUntilLesson = (lessonStart.getTime() - now.getTime()) / (1000 * 60 * 60);
 
-  // Use cancellation policy's full_refund_hours to determine late cancel
-  // Reschedules are always treated as normal cancels (not late_cancel)
+  // Determine cancel status
   const fullRefundHours = policy?.full_refund_hours ?? 24;
-  const isLateCancel = !is_reschedule && hoursUntilLesson < fullRefundHours;
+  const rescheduleFullHours = policy?.reschedule_full_hours ?? fullRefundHours;
+  const isLateCancel = is_reschedule
+    ? hoursUntilLesson < rescheduleFullHours
+    : hoursUntilLesson < fullRefundHours;
   const newStatus = isLateCancel ? "late_cancel" : "canceled";
 
   // Update lesson
+  const updateFields: Record<string, unknown> = {
+    status: newStatus,
+    canceled_by: profile.id,
+    cancel_reason: reason || null,
+  };
+  if (is_reschedule && reschedule_reason) {
+    updateFields.focus_notes = reschedule_reason;
+  }
   const { error: updateError } = await supabase
     .from("lessons")
-    .update({
-      status: newStatus,
-      canceled_by: profile.id,
-      cancel_reason: reason || null,
-    })
+    .update(updateFields)
     .eq("id", id);
 
   if (updateError) {
@@ -105,11 +111,9 @@ export async function POST(
           charge_amount_cents: 0,
           reason: "Tutor canceled: full refund",
         }
-      : calculateRefund(
-          policy,
-          lessonStart,
-          payment.amount_cents
-        );
+      : is_reschedule
+        ? calculateReschedule(policy, lessonStart, payment.amount_cents)
+        : calculateRefund(policy, lessonStart, payment.amount_cents);
 
     refundResult = refund;
 
