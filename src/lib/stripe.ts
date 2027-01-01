@@ -74,6 +74,14 @@ export async function getStripeWebhookSecret(): Promise<string | undefined> {
 }
 
 /**
+ * Get the profile column name for Stripe customer ID based on current mode.
+ */
+export async function getStripeCustomerIdField(): Promise<"stripe_customer_id" | "stripe_live_customer_id"> {
+  const mode = await getStripeMode();
+  return mode === "live" ? "stripe_live_customer_id" : "stripe_customer_id";
+}
+
+/**
  * Legacy default export — uses test keys.
  * Prefer getStripe() for mode-aware usage.
  */

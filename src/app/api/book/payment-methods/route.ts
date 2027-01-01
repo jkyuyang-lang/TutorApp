@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getStripe } from "@/lib/stripe";
+import { getStripe, getStripeCustomerIdField } from "@/lib/stripe";
 
 export async function GET() {
   const stripe = await getStripe();
@@ -13,19 +13,21 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const customerIdField = await getStripeCustomerIdField();
   const { data: profile } = await supabase
     .from("profiles")
-    .select("stripe_customer_id")
+    .select("stripe_customer_id, stripe_live_customer_id")
     .eq("user_id", user.id)
     .single();
 
-  if (!profile?.stripe_customer_id) {
+  const customerId = profile?.[customerIdField];
+  if (!customerId) {
     return NextResponse.json({ payment_methods: [] });
   }
 
   try {
     const methods = await stripe.paymentMethods.list({
-      customer: profile.stripe_customer_id,
+      customer: customerId,
       type: "card",
     });
 

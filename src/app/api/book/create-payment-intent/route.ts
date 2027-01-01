@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { getStripe } from "@/lib/stripe";
+import { getStripe, getStripeCustomerIdField } from "@/lib/stripe";
 
 export async function POST(req: NextRequest) {
   const stripe = await getStripe();
@@ -19,9 +19,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Missing lesson_id" }, { status: 400 });
   }
 
+  const customerIdField = await getStripeCustomerIdField();
+
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, stripe_customer_id, full_name")
+    .select("id, stripe_customer_id, stripe_live_customer_id, full_name")
     .eq("user_id", user.id)
     .single();
 
@@ -91,7 +93,7 @@ export async function POST(req: NextRequest) {
       .single();
 
     // Ensure Stripe customer exists (needed for saving payment methods)
-    let customerId = profile.stripe_customer_id as string | null;
+    let customerId = profile[customerIdField] as string | null;
     if (!customerId) {
       const customer = await stripe.customers.create({
         email: user.email,
@@ -101,7 +103,7 @@ export async function POST(req: NextRequest) {
       customerId = customer.id;
       await adminClient
         .from("profiles")
-        .update({ stripe_customer_id: customerId })
+        .update({ [customerIdField]: customerId })
         .eq("id", profile.id);
     }
 
@@ -121,7 +123,7 @@ export async function POST(req: NextRequest) {
       },
       receipt_email: user.email ?? undefined,
       automatic_payment_methods: { enabled: true },
-      payment_method_configuration: "pmc_1Uqig5IjTpLJ9lm6PDkLoHe7",
+      ...(process.env.STRIPE_PAYMENT_METHOD_CONFIG ? { payment_method_configuration: process.env.STRIPE_PAYMENT_METHOD_CONFIG } : {}),
       customer: customerId,
       setup_future_usage: "off_session" as const,
     };

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getStripe } from "@/lib/stripe";
+import { getStripe, getStripeCustomerIdField } from "@/lib/stripe";
 
 // GET — list saved payment methods for the current user
 export async function GET() {
   const stripe = await getStripe();
   const supabase = await createClient();
+  const customerIdField = await getStripeCustomerIdField();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -13,16 +14,17 @@ export async function GET() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("stripe_customer_id")
+    .select("stripe_customer_id, stripe_live_customer_id")
     .eq("user_id", user.id)
     .single();
 
-  if (!profile?.stripe_customer_id) {
+  const customerId = profile?.[customerIdField];
+  if (!customerId) {
     return NextResponse.json({ paymentMethods: [] });
   }
 
   const methods = await stripe.paymentMethods.list({
-    customer: profile.stripe_customer_id,
+    customer: customerId,
     type: "card",
   });
 
@@ -67,12 +69,12 @@ export async function POST() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, stripe_customer_id, full_name")
+    .select("id, stripe_customer_id, stripe_live_customer_id, full_name")
     .eq("user_id", user.id)
     .single();
   if (!profile) return NextResponse.json({ error: "Profile not found" }, { status: 404 });
 
-  let customerId = profile.stripe_customer_id;
+  let customerId = profile[customerIdField] as string | null;
 
   // Create Stripe customer if one doesn't exist
   if (!customerId) {
@@ -84,7 +86,7 @@ export async function POST() {
     customerId = customer.id;
     await supabase
       .from("profiles")
-      .update({ stripe_customer_id: customerId })
+      .update({ [customerIdField]: customerId })
       .eq("id", profile.id);
   }
 
@@ -92,7 +94,7 @@ export async function POST() {
     const setupIntent = await stripe.setupIntents.create({
       customer: customerId,
       automatic_payment_methods: { enabled: true },
-      payment_method_configuration: "pmc_1Uqig5IjTpLJ9lm6PDkLoHe7",
+      ...(process.env.STRIPE_PAYMENT_METHOD_CONFIG ? { payment_method_configuration: process.env.STRIPE_PAYMENT_METHOD_CONFIG } : {}),
     });
 
     return NextResponse.json({ clientSecret: setupIntent.client_secret });
@@ -120,18 +122,20 @@ export async function DELETE(req: NextRequest) {
   }
 
   // Verify the payment method belongs to this user
+  const customerIdField2 = await getStripeCustomerIdField();
   const { data: profile } = await supabase
     .from("profiles")
-    .select("stripe_customer_id")
+    .select("stripe_customer_id, stripe_live_customer_id")
     .eq("user_id", user.id)
     .single();
 
-  if (!profile?.stripe_customer_id) {
+  const customerId2 = profile?.[customerIdField2];
+  if (!customerId2) {
     return NextResponse.json({ error: "No customer found" }, { status: 404 });
   }
 
   const pm = await stripe.paymentMethods.retrieve(paymentMethodId);
-  if (pm.customer !== profile.stripe_customer_id) {
+  if (pm.customer !== customerId2) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
