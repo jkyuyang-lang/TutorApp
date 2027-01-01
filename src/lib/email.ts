@@ -97,13 +97,30 @@ async function sendViaSmtp({ to, subject, html, replyTo }: SendEmailOptions) {
 // --- Email templates ---
 
 function baseLayout(content: string) {
+  const logoUrl = `${SITE_URL}/logo-email.png`;
   return `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
+      <a href="${SITE_URL}" style="display: inline-block; margin-bottom: 24px;">
+        <img src="${logoUrl}" alt="TutoringHive" width="180" style="display: block; height: auto;" />
+      </a>
       ${content}
       <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-      <p style="color: #888; font-size: 12px;">
-        You're receiving this because you have an account on <a href="${SITE_URL}" style="color: #888;">TutoringHive</a>.
-      </p>
+      <table cellpadding="0" cellspacing="0" border="0" style="margin: 0;">
+        <tr>
+          <td style="padding-right: 12px; vertical-align: top;">
+            <img src="${logoUrl}" alt="TutoringHive" width="100" style="display: block; height: auto;" />
+          </td>
+          <td style="vertical-align: top;">
+            <p style="margin: 0 0 2px; font-size: 14px; font-weight: 600; color: #111;">Tutoring Hive Support</p>
+            <p style="margin: 0 0 4px; font-size: 12px; color: #666;">Questions, bookings, and account help</p>
+            <p style="margin: 0; font-size: 12px;">
+              <a href="mailto:support@tutoringhive.com" style="color: #1a73e8; text-decoration: none;">support@tutoringhive.com</a>
+              &nbsp;&nbsp;
+              <a href="${SITE_URL}" style="color: #1a73e8; text-decoration: none;">${SITE_URL.replace(/^https?:\/\//, '')}</a>
+            </p>
+          </td>
+        </tr>
+      </table>
     </div>
   `;
 }
