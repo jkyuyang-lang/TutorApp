@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 
 // GET — list saved payment methods for the current user
 export async function GET() {
+  const stripe = await getStripe();
   const supabase = await createClient();
   const {
     data: { user },
@@ -57,6 +58,7 @@ export async function GET() {
 
 // POST — create a SetupIntent for saving a new payment method
 export async function POST() {
+  const stripe = await getStripe();
   const supabase = await createClient();
   const {
     data: { user },
@@ -105,6 +107,7 @@ export async function POST() {
 
 // DELETE — remove a saved payment method
 export async function DELETE(req: NextRequest) {
+  const stripe = await getStripe();
   const supabase = await createClient();
   const {
     data: { user },

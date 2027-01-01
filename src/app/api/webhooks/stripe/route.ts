@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { stripe } from "@/lib/stripe";
+import { getStripe, getStripeWebhookSecret } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/admin";
 import type Stripe from "stripe";
 
@@ -7,8 +7,8 @@ export async function POST(req: NextRequest) {
   const body = await req.text();
   const sig = req.headers.get("stripe-signature");
 
-  // If webhook secret is configured, verify signature
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  const stripe = await getStripe();
+  const webhookSecret = await getStripeWebhookSecret();
 
   let event: Stripe.Event;
   try {

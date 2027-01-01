@@ -13,9 +13,10 @@ import { CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Trash2, Plus, CreditCard } from "lucide-react";
 
-const stripePromise = loadStripe(
-  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!
-);
+const stripePromise = fetch("/api/stripe/mode")
+  .then((r) => r.json())
+  .then((d) => loadStripe(d.publishableKey))
+  .catch(() => loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!));
 
 interface SavedMethod {
   id: string;

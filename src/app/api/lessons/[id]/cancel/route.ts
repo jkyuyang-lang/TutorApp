@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 import { calculateRefund, calculateReschedule, type CancellationPolicy } from "@/lib/refund-policy";
 import { removeLessonFromCalendar } from "@/lib/calendar";
 import { notify } from "@/lib/notify";
@@ -119,6 +119,7 @@ export async function POST(
 
     if (refund.refund_amount_cents > 0 && payment.stripe_payment_intent_id) {
       try {
+        const stripe = await getStripe();
         const stripeRefund = await stripe.refunds.create({
           payment_intent: payment.stripe_payment_intent_id,
           amount: refund.refund_amount_cents,

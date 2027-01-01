@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 
 /**
  * Creates a Stripe Checkout session for a held lesson.
@@ -91,6 +91,7 @@ export async function POST(req: NextRequest) {
 
   // Create Stripe Checkout session
   try {
+    const stripe = await getStripe();
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       customer_email: user.email,

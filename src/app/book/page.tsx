@@ -30,7 +30,10 @@ import {
 import { GradeLevelSelect } from "@/components/grade-level-select";
 import { Badge } from "@/components/ui/badge";
 
-const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!);
+const stripePromise = fetch("/api/stripe/mode")
+  .then((r) => r.json())
+  .then((d) => loadStripe(d.publishableKey))
+  .catch(() => loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!));
 
 type Step = "subject" | "slot" | "learner" | "review";
 

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 import { resolveTutorProfile } from "@/lib/stripe-connect";
 
 export async function GET(req: NextRequest) {
   try {
+    const stripe = await getStripe();
     const profileIdParam = new URL(req.url).searchParams.get("profileId");
     const { profileId, error, status } = await resolveTutorProfile(profileIdParam);
 

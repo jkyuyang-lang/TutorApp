@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 
 /**
  * Cron job to issue tutor payouts on the 1st and 15th of each month.
@@ -96,6 +96,7 @@ export async function POST(req: NextRequest) {
 
     try {
       // Create a transfer to the tutor's connected account
+      const stripe = await getStripe();
       const transfer = await stripe.transfers.create({
         amount: totalCents,
         currency: "usd",

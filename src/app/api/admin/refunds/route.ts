@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSuperadmin } from "@/lib/admin";
 import { createServiceClient } from "@/lib/supabase/admin";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 
 // GET /api/admin/refunds — list payments eligible for refund
 export async function GET(req: NextRequest) {
@@ -93,6 +93,7 @@ export async function POST(req: NextRequest) {
   let stripeRefundId: string | null = null;
   if (payment.stripe_payment_intent_id) {
     try {
+      const stripe = await getStripe();
       const stripeRefund = await stripe.refunds.create({
         payment_intent: payment.stripe_payment_intent_id,
         amount: amount_cents,

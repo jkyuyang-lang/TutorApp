@@ -204,6 +204,11 @@ export default function AdminSettingsPage() {
   const [commissionSaving, setCommissionSaving] = useState(false);
   const [commissionMessage, setCommissionMessage] = useState<string | null>(null);
 
+  // Stripe mode state
+  const [stripeMode, setStripeMode] = useState<"test" | "live">("test");
+  const [stripeModeSaving, setStripeModeSaving] = useState(false);
+  const [stripeModeMessage, setStripeModeMessage] = useState<string | null>(null);
+
   // Payment methods state (Zelle / Venmo / PayPal)
   const [pmForm, setPmForm] = useState({ zelle: "", venmo: "", paypal: "" });
   const [pmSaving, setPmSaving] = useState(false);
@@ -287,6 +292,7 @@ export default function AdminSettingsPage() {
         if (data.settings.tutor_commission_rate != null) setCommissionRate(data.settings.tutor_commission_rate as number);
         if (data.settings.booking_mode) setBookingMode(data.settings.booking_mode as "single" | "multi");
         if (data.settings.single_tutor_id) setSingleTutorId(data.settings.single_tutor_id as string);
+        if (data.settings.stripe_mode) setStripeMode(data.settings.stripe_mode as "test" | "live");
       }
       const policyData = await policiesRes.json();
       if (policiesRes.ok && policyData.policies) {
@@ -640,6 +646,7 @@ export default function AdminSettingsPage() {
       );
     }
     s.push(
+      { id: "stripe", label: "Stripe" },
       { id: "refunds", label: "Refunds" },
       { id: "payment-methods", label: "Payment methods" },
       { id: "meeting-platforms", label: "Meeting platforms" },
@@ -1042,6 +1049,77 @@ export default function AdminSettingsPage() {
           </CollapsibleCard>
         </>
       )}
+
+      {/* Stripe Mode */}
+      <CollapsibleCard id="stripe" title="Stripe mode" description="Switch between test (sandbox) and live payment processing.">
+        <CardContent className="space-y-4">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setStripeMode("test")}
+                className={`rounded-lg border-2 px-4 py-2 text-sm font-medium transition-colors ${
+                  stripeMode === "test"
+                    ? "border-gold-400 bg-gold-400/20"
+                    : "border-muted hover:bg-gold-400/10 hover:border-gold-400/30"
+                }`}
+              >
+                Test (Sandbox)
+              </button>
+              <button
+                type="button"
+                onClick={() => setStripeMode("live")}
+                className={`rounded-lg border-2 px-4 py-2 text-sm font-medium transition-colors ${
+                  stripeMode === "live"
+                    ? "border-red-400 bg-red-50 text-red-700"
+                    : "border-muted hover:bg-red-50/50 hover:border-red-300"
+                }`}
+              >
+                Live
+              </button>
+            </div>
+          </div>
+          {stripeMode === "live" && (
+            <p className="text-xs text-red-600 font-medium">
+              Live mode processes real payments. Make sure your live Stripe keys are configured in environment variables.
+            </p>
+          )}
+          {stripeMode === "test" && (
+            <p className="text-xs text-muted-foreground">
+              Test mode uses Stripe test keys. No real charges are made.
+            </p>
+          )}
+          {stripeModeMessage && (
+            <p className={`text-xs ${stripeModeMessage.startsWith("Error") ? "text-destructive" : "text-green-600"}`}>
+              {stripeModeMessage}
+            </p>
+          )}
+        </CardContent>
+        <CardFooter className="justify-end">
+          <Button
+            size="sm"
+            disabled={stripeModeSaving}
+            onClick={async () => {
+              setStripeModeSaving(true);
+              setStripeModeMessage(null);
+              try {
+                const res = await fetch("/api/admin/settings", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ key: "stripe_mode", value: stripeMode }),
+                });
+                if (!res.ok) throw new Error("Failed to save");
+                setStripeModeMessage(`Stripe mode set to ${stripeMode}.`);
+              } catch {
+                setStripeModeMessage("Error saving Stripe mode.");
+              }
+              setStripeModeSaving(false);
+            }}
+          >
+            {stripeModeSaving ? "Saving..." : "Save"}
+          </Button>
+        </CardFooter>
+      </CollapsibleCard>
 
       {/* Refunds */}
       <CollapsibleCard id="refunds" title="Refunds" description="Issue and view refunds for payments.">
