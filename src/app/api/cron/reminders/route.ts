@@ -25,7 +25,7 @@ export async function POST(req: Request) {
 
   const { data: lessons24h } = await supabase
     .from("lessons")
-    .select("id, starts_at, booked_by, tutor_id, subjects(name), learners(full_name), tutors(profiles(user_id))")
+    .select("id, starts_at, booked_by, tutor_id, subjects(name), learners(full_name), tutors(profiles(user_id, time_zone))")
     .eq("status", "confirmed")
     .gte("starts_at", reminder24hStart.toISOString())
     .lt("starts_at", reminder24hEnd.toISOString());
@@ -33,12 +33,10 @@ export async function POST(req: Request) {
   for (const lesson of lessons24h ?? []) {
     const subjectName = (lesson.subjects as unknown as { name: string })?.name || "Lesson";
     const startTime = new Date(lesson.starts_at);
-    const timeStr = startTime.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    const dateStr = startTime.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 
     // Notify student/parent
     const { data: bookerProfile } = await supabase
-      .from("profiles").select("user_id").eq("id", lesson.booked_by).single();
+      .from("profiles").select("user_id, time_zone").eq("id", lesson.booked_by).single();
 
     if (bookerProfile) {
       // Check if we already sent this reminder
@@ -50,11 +48,12 @@ export async function POST(req: Request) {
         .contains("data", { lesson_id: lesson.id });
 
       if (!count || count === 0) {
+        const bookerTz = bookerProfile.time_zone;
         await supabase.from("notifications").insert({
           user_id: bookerProfile.user_id,
           type: "lesson_reminder_24h",
           title: "Lesson tomorrow",
-          body: `${subjectName} on ${dateStr} at ${timeStr}`,
+          body: `${subjectName} on ${formatDateTz(startTime, bookerTz)} at ${formatTimeTz(startTime, bookerTz)}`,
           data: { lesson_id: lesson.id },
         });
         sent.push(`24h-student-${lesson.id}`);
@@ -62,7 +61,8 @@ export async function POST(req: Request) {
     }
 
     // Notify tutor
-    const tutorUserId = (lesson.tutors as unknown as { profiles: { user_id: string } })?.profiles?.user_id;
+    const tutorData24 = lesson.tutors as unknown as { profiles: { user_id: string; time_zone: string | null } };
+    const tutorUserId = tutorData24?.profiles?.user_id;
     if (tutorUserId) {
       const learnerName = (lesson.learners as unknown as { full_name: string })?.full_name || "Student";
       const { count } = await supabase
@@ -73,11 +73,12 @@ export async function POST(req: Request) {
         .contains("data", { lesson_id: lesson.id });
 
       if (!count || count === 0) {
+        const tutorTz24 = tutorData24?.profiles?.time_zone;
         await supabase.from("notifications").insert({
           user_id: tutorUserId,
           type: "lesson_reminder_24h",
           title: "Lesson tomorrow",
-          body: `${subjectName} with ${learnerName} at ${timeStr}`,
+          body: `${subjectName} with ${learnerName} at ${formatTimeTz(startTime, tutorTz24)}`,
           data: { lesson_id: lesson.id },
         });
         sent.push(`24h-tutor-${lesson.id}`);
@@ -91,7 +92,7 @@ export async function POST(req: Request) {
 
   const { data: lessons1h } = await supabase
     .from("lessons")
-    .select("id, starts_at, booked_by, tutor_id, subjects(name), learners(full_name), tutors(profiles(user_id))")
+    .select("id, starts_at, booked_by, tutor_id, subjects(name), learners(full_name), tutors(profiles(user_id, time_zone))")
     .eq("status", "confirmed")
     .gte("starts_at", reminder1hStart.toISOString())
     .lt("starts_at", reminder1hEnd.toISOString());
@@ -99,10 +100,9 @@ export async function POST(req: Request) {
   for (const lesson of lessons1h ?? []) {
     const subjectName = (lesson.subjects as unknown as { name: string })?.name || "Lesson";
     const startTime = new Date(lesson.starts_at);
-    const timeStr = startTime.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
     const { data: bookerProfile } = await supabase
-      .from("profiles").select("user_id").eq("id", lesson.booked_by).single();
+      .from("profiles").select("user_id, time_zone").eq("id", lesson.booked_by).single();
 
     if (bookerProfile) {
       const { count } = await supabase
@@ -113,18 +113,20 @@ export async function POST(req: Request) {
         .contains("data", { lesson_id: lesson.id });
 
       if (!count || count === 0) {
+        const bookerTz = bookerProfile.time_zone;
         await supabase.from("notifications").insert({
           user_id: bookerProfile.user_id,
           type: "lesson_reminder_1h",
           title: "Lesson starting soon",
-          body: `${subjectName} at ${timeStr} — get ready!`,
+          body: `${subjectName} at ${formatTimeTz(startTime, bookerTz)} — get ready!`,
           data: { lesson_id: lesson.id },
         });
         sent.push(`1h-student-${lesson.id}`);
       }
     }
 
-    const tutorUserId = (lesson.tutors as unknown as { profiles: { user_id: string } })?.profiles?.user_id;
+    const tutorData1h = lesson.tutors as unknown as { profiles: { user_id: string; time_zone: string | null } };
+    const tutorUserId = tutorData1h?.profiles?.user_id;
     if (tutorUserId) {
       const learnerName = (lesson.learners as unknown as { full_name: string })?.full_name || "Student";
       const { count } = await supabase
@@ -135,11 +137,12 @@ export async function POST(req: Request) {
         .contains("data", { lesson_id: lesson.id });
 
       if (!count || count === 0) {
+        const tutorTz1h = tutorData1h?.profiles?.time_zone;
         await supabase.from("notifications").insert({
           user_id: tutorUserId,
           type: "lesson_reminder_1h",
           title: "Lesson starting soon",
-          body: `${subjectName} with ${learnerName} at ${timeStr}`,
+          body: `${subjectName} with ${learnerName} at ${formatTimeTz(startTime, tutorTz1h)}`,
           data: { lesson_id: lesson.id },
         });
         sent.push(`1h-tutor-${lesson.id}`);
@@ -153,7 +156,7 @@ export async function POST(req: Request) {
 
   const { data: lessons15m } = await supabase
     .from("lessons")
-    .select("id, starts_at, ends_at, booked_by, tutor_id, meeting_link, subjects(name), learners(full_name), tutors(meeting_link, profiles(user_id, full_name))")
+    .select("id, starts_at, ends_at, booked_by, tutor_id, meeting_link, subjects(name), learners(full_name), tutors(meeting_link, profiles(user_id, full_name, time_zone))")
     .eq("status", "confirmed")
     .gte("starts_at", reminder15mStart.toISOString())
     .lt("starts_at", reminder15mEnd.toISOString());
@@ -161,17 +164,15 @@ export async function POST(req: Request) {
   for (const lesson of lessons15m ?? []) {
     const subjectName = (lesson.subjects as unknown as { name: string })?.name || "Lesson";
     const startTime = new Date(lesson.starts_at);
-    const timeStr = startTime.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    const dateStr = startTime.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
     const learnerName = (lesson.learners as unknown as { full_name: string })?.full_name || "Student";
-    const tutorData = lesson.tutors as unknown as { meeting_link: string | null; profiles: { user_id: string; full_name: string } };
+    const tutorData = lesson.tutors as unknown as { meeting_link: string | null; profiles: { user_id: string; full_name: string; time_zone: string | null } };
     const tutorUserId = tutorData?.profiles?.user_id;
     const tutorName = tutorData?.profiles?.full_name || "Tutor";
     const meetingLink = lesson.meeting_link || tutorData?.meeting_link || null;
 
     // Client notification + email
     const { data: bookerProfile } = await supabase
-      .from("profiles").select("user_id, full_name").eq("id", lesson.booked_by).single();
+      .from("profiles").select("user_id, full_name, time_zone").eq("id", lesson.booked_by).single();
 
     if (bookerProfile) {
       const { count } = await supabase
@@ -186,19 +187,20 @@ export async function POST(req: Request) {
           user_id: bookerProfile.user_id,
           type: "lesson_reminder_15m",
           title: "Lesson starts in 15 minutes",
-          body: `${subjectName} with ${tutorName} at ${timeStr}`,
+          body: `${subjectName} with ${tutorName} at ${formatTimeTz(startTime, bookerProfile.time_zone)}`,
           data: { lesson_id: lesson.id },
         });
 
         // Send email to client
         const { data: authUser } = await supabase.auth.admin.getUserById(bookerProfile.user_id);
         if (authUser?.user?.email) {
+          const bookerTz = bookerProfile.time_zone;
           const emailContent = lessonReminderEmail({
             recipientName: bookerProfile.full_name || "there",
             otherPartyName: tutorName,
             subject: subjectName,
-            date: dateStr,
-            time: timeStr,
+            date: formatDateTz(startTime, bookerTz),
+            time: formatTimeTz(startTime, bookerTz),
             lessonId: lesson.id,
             meetingLink,
             isForTutor: false,
@@ -224,19 +226,20 @@ export async function POST(req: Request) {
           user_id: tutorUserId,
           type: "lesson_reminder_15m",
           title: "Lesson starts in 15 minutes",
-          body: `${subjectName} with ${learnerName} at ${timeStr}`,
+          body: `${subjectName} with ${learnerName} at ${formatTimeTz(startTime, tutorData?.profiles?.time_zone)}`,
           data: { lesson_id: lesson.id },
         });
 
         // Send email to tutor
         const { data: authUser } = await supabase.auth.admin.getUserById(tutorUserId);
         if (authUser?.user?.email) {
+          const tutorTz = tutorData?.profiles?.time_zone;
           const emailContent = lessonReminderEmail({
             recipientName: tutorName,
             otherPartyName: learnerName,
             subject: subjectName,
-            date: dateStr,
-            time: timeStr,
+            date: formatDateTz(startTime, tutorTz),
+            time: formatTimeTz(startTime, tutorTz),
             lessonId: lesson.id,
             meetingLink,
             isForTutor: true,
@@ -250,4 +253,22 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ sent: sent.length, details: sent });
+}
+
+function formatDateTz(d: Date, tz?: string | null) {
+  return d.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(tz ? { timeZone: tz } : {}),
+  });
+}
+
+function formatTimeTz(d: Date, tz?: string | null) {
+  return d.toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+    ...(tz ? { timeZone: tz } : {}),
+  });
 }

@@ -38,20 +38,20 @@ export async function POST(req: NextRequest) {
         const { lesson_id } = payload;
         const { data: lesson } = await supabase
           .from("lessons")
-          .select("id, starts_at, ends_at, booked_by, tutor_id, subjects(name), tutors(email_alias, profiles(full_name, user_id))")
+          .select("id, starts_at, ends_at, booked_by, tutor_id, subjects(name), tutors(email_alias, profiles(full_name, user_id, time_zone))")
           .eq("id", lesson_id)
           .single();
         if (!lesson) break;
 
         const booker = await getProfile(supabase, lesson.booked_by);
-        const tutorData = lesson.tutors as unknown as { email_alias: string | null; profiles: { full_name: string; user_id: string } };
+        const tutorData = lesson.tutors as unknown as { email_alias: string | null; profiles: { full_name: string; user_id: string; time_zone: string | null } };
         const subjectName = (lesson.subjects as unknown as { name: string })?.name ?? "Tutoring";
         const start = new Date(lesson.starts_at);
         const end = new Date(lesson.ends_at);
-        const dateStr = formatDate(start);
-        const timeStr = formatTimeRange(start, end);
 
         const fromTutor = tutorFromAddress(tutorData.email_alias, tutorData.profiles.full_name);
+        const tutorTz = tutorData.profiles.time_zone;
+        const bookerTz = booker?.time_zone;
 
         // Email the tutor
         const tutorEmail = await getUserEmail(supabase, tutorData.profiles.user_id);
@@ -60,8 +60,8 @@ export async function POST(req: NextRequest) {
             recipientName: tutorData.profiles.full_name,
             otherPartyName: booker?.full_name ?? "A student",
             subject: subjectName,
-            date: dateStr,
-            time: timeStr,
+            date: formatDate(start, tutorTz),
+            time: formatTimeRange(start, end, tutorTz),
             lessonId: lesson_id,
             isForTutor: true,
           });
@@ -72,12 +72,12 @@ export async function POST(req: NextRequest) {
 
         // SMS the tutor
         await notifySMS(supabase, tutorData.profiles.user_id,
-          `New lesson booked! ${booker?.full_name ?? "A student"} - ${subjectName} on ${dateStr} at ${timeStr}`);
+          `New lesson booked! ${booker?.full_name ?? "A student"} - ${subjectName} on ${formatDate(start, tutorTz)} at ${formatTimeRange(start, end, tutorTz)}`);
 
         // SMS the client
         if (booker) {
           await notifySMS(supabase, booker.user_id,
-            `Lesson booked! ${subjectName} with ${tutorData.profiles.full_name} on ${dateStr} at ${timeStr}`);
+            `Lesson booked! ${subjectName} with ${tutorData.profiles.full_name} on ${formatDate(start, bookerTz)} at ${formatTimeRange(start, end, bookerTz)}`);
         }
 
         // Email the booker (from tutor's address)
@@ -88,8 +88,8 @@ export async function POST(req: NextRequest) {
               recipientName: booker.full_name,
               otherPartyName: tutorData.profiles.full_name,
               subject: subjectName,
-              date: dateStr,
-              time: timeStr,
+              date: formatDate(start, bookerTz),
+              time: formatTimeRange(start, end, bookerTz),
               lessonId: lesson_id,
               isForTutor: false,
             });
@@ -104,8 +104,8 @@ export async function POST(req: NextRequest) {
             recipientName: "Support",
             otherPartyName: booker?.full_name ?? "A student",
             subject: subjectName,
-            date: dateStr,
-            time: timeStr,
+            date: formatDate(start),
+            time: formatTimeRange(start, end),
             lessonId: lesson_id,
             isForTutor: true,
           });
@@ -120,18 +120,17 @@ export async function POST(req: NextRequest) {
         const { lesson_id, canceled_by_profile_id, reason, is_late_cancel } = payload;
         const { data: lesson } = await supabase
           .from("lessons")
-          .select("id, starts_at, ends_at, booked_by, tutor_id, subjects(name), tutors(email_alias, profiles(full_name, user_id))")
+          .select("id, starts_at, ends_at, booked_by, tutor_id, subjects(name), tutors(email_alias, profiles(full_name, user_id, time_zone))")
           .eq("id", lesson_id)
           .single();
         if (!lesson) break;
 
         const canceledBy = await getProfile(supabase, canceled_by_profile_id);
-        const tutorData = lesson.tutors as unknown as { email_alias: string | null; profiles: { full_name: string; user_id: string } };
+        const tutorData = lesson.tutors as unknown as { email_alias: string | null; profiles: { full_name: string; user_id: string; time_zone: string | null } };
         const subjectName = (lesson.subjects as unknown as { name: string })?.name ?? "Tutoring";
         const start = new Date(lesson.starts_at);
         const end = new Date(lesson.ends_at);
-        const dateStr = formatDate(start);
-        const timeStr = formatTimeRange(start, end);
+        const tutorTz = tutorData.profiles.time_zone;
 
         const fromTutor = tutorFromAddress(tutorData.email_alias, tutorData.profiles.full_name);
         const isCanceledByTutor = canceled_by_profile_id !== lesson.booked_by;
@@ -139,6 +138,7 @@ export async function POST(req: NextRequest) {
         // Email the client
         const booker = await getProfile(supabase, lesson.booked_by);
         if (booker) {
+          const bookerTz = booker.time_zone;
           const bookerEmail = await getUserEmail(supabase, booker.user_id);
           if (bookerEmail) {
             const email = lessonCanceledEmail({
@@ -147,8 +147,8 @@ export async function POST(req: NextRequest) {
                 ? (canceledBy?.full_name ?? "Your tutor")
                 : "You",
               subject: subjectName,
-              date: dateStr,
-              time: timeStr,
+              date: formatDate(start, bookerTz),
+              time: formatTimeRange(start, end, bookerTz),
               reason,
               isLateCancel: is_late_cancel,
             });
@@ -167,8 +167,8 @@ export async function POST(req: NextRequest) {
               ? "You"
               : (canceledBy?.full_name ?? "A student"),
             subject: subjectName,
-            date: dateStr,
-            time: timeStr,
+            date: formatDate(start, tutorTz),
+            time: formatTimeRange(start, end, tutorTz),
             reason,
             isLateCancel: is_late_cancel,
           });
@@ -180,13 +180,13 @@ export async function POST(req: NextRequest) {
         // SMS the tutor (if canceled by client)
         if (!isCanceledByTutor) {
           await notifySMS(supabase, tutorData.profiles.user_id,
-            `Lesson canceled: ${canceledBy?.full_name ?? "A student"} - ${subjectName} on ${dateStr} at ${timeStr}`);
+            `Lesson canceled: ${canceledBy?.full_name ?? "A student"} - ${subjectName} on ${formatDate(start, tutorTz)} at ${formatTimeRange(start, end, tutorTz)}`);
         }
 
         // SMS the client (if canceled by tutor)
         if (isCanceledByTutor && booker) {
           await notifySMS(supabase, booker.user_id,
-            `Lesson canceled: ${subjectName} with ${tutorData.profiles.full_name} on ${dateStr} at ${timeStr}`);
+            `Lesson canceled: ${subjectName} with ${tutorData.profiles.full_name} on ${formatDate(start, booker.time_zone)} at ${formatTimeRange(start, end, booker.time_zone)}`);
         }
         break;
       }
@@ -195,18 +195,17 @@ export async function POST(req: NextRequest) {
         const { lesson_id, changed_by_profile_id, change_description } = payload;
         const { data: lesson } = await supabase
           .from("lessons")
-          .select("id, starts_at, ends_at, booked_by, tutor_id, subjects(name), tutors(email_alias, profiles(full_name, user_id))")
+          .select("id, starts_at, ends_at, booked_by, tutor_id, subjects(name), tutors(email_alias, profiles(full_name, user_id, time_zone))")
           .eq("id", lesson_id)
           .single();
         if (!lesson) break;
 
         const changedBy = await getProfile(supabase, changed_by_profile_id);
-        const tutorData = lesson.tutors as unknown as { email_alias: string | null; profiles: { full_name: string; user_id: string } };
+        const tutorData = lesson.tutors as unknown as { email_alias: string | null; profiles: { full_name: string; user_id: string; time_zone: string | null } };
         const subjectName = (lesson.subjects as unknown as { name: string })?.name ?? "Tutoring";
         const start = new Date(lesson.starts_at);
         const end = new Date(lesson.ends_at);
-        const dateStr = formatDate(start);
-        const timeStr = formatTimeRange(start, end);
+        const tutorTz = tutorData.profiles.time_zone;
 
         const fromTutor = tutorFromAddress(tutorData.email_alias, tutorData.profiles.full_name);
 
@@ -217,21 +216,22 @@ export async function POST(req: NextRequest) {
           // Tutor changed → email + SMS client
           const booker = await getProfile(supabase, lesson.booked_by);
           if (booker) {
+            const bookerTz = booker.time_zone;
             const bookerEmail = await getUserEmail(supabase, booker.user_id);
             if (bookerEmail) {
               const email = lessonChangedEmail({
                 recipientName: booker.full_name,
                 changedByName: changedBy?.full_name ?? "Your tutor",
                 subject: subjectName,
-                date: dateStr,
-                time: timeStr,
+                date: formatDate(start, bookerTz),
+                time: formatTimeRange(start, end, bookerTz),
                 changeDescription: change_description,
                 lessonId: lesson_id,
               });
               await sendEmail({ to: bookerEmail, from: fromTutor, ...email });
             }
             await notifySMS(supabase, booker.user_id,
-              `Lesson rescheduled: ${subjectName} with ${tutorData.profiles.full_name} - now ${dateStr} at ${timeStr}`);
+              `Lesson rescheduled: ${subjectName} with ${tutorData.profiles.full_name} - now ${formatDate(start, bookerTz)} at ${formatTimeRange(start, end, bookerTz)}`);
           }
         } else {
           // Client changed → email + SMS tutor
@@ -241,15 +241,15 @@ export async function POST(req: NextRequest) {
               recipientName: tutorData.profiles.full_name,
               changedByName: changedBy?.full_name ?? "A student",
               subject: subjectName,
-              date: dateStr,
-              time: timeStr,
+              date: formatDate(start, tutorTz),
+              time: formatTimeRange(start, end, tutorTz),
               changeDescription: change_description,
               lessonId: lesson_id,
             });
             await sendEmail({ to: tutorEmail, ...email });
           }
           await notifySMS(supabase, tutorData.profiles.user_id,
-            `Lesson rescheduled: ${changedBy?.full_name ?? "A student"} - ${subjectName} now ${dateStr} at ${timeStr}`);
+            `Lesson rescheduled: ${changedBy?.full_name ?? "A student"} - ${subjectName} now ${formatDate(start, tutorTz)} at ${formatTimeRange(start, end, tutorTz)}`);
         }
         break;
       }
@@ -320,7 +320,7 @@ export async function POST(req: NextRequest) {
 async function getProfile(supabase: ReturnType<typeof createServiceClient>, profileId: string) {
   const { data } = await supabase
     .from("profiles")
-    .select("id, full_name, user_id")
+    .select("id, full_name, user_id, time_zone")
     .eq("id", profileId)
     .single();
   return data;
@@ -331,18 +331,20 @@ async function getUserEmail(supabase: ReturnType<typeof createServiceClient>, us
   return data?.user?.email ?? null;
 }
 
-function formatDate(d: Date) {
+function formatDate(d: Date, tz?: string | null) {
   return d.toLocaleDateString("en-US", {
     weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
+    ...(tz ? { timeZone: tz } : {}),
   });
 }
 
-function formatTimeRange(start: Date, end: Date) {
-  const fmt = (d: Date) =>
-    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+function formatTimeRange(start: Date, end: Date, tz?: string | null) {
+  const opts: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit", timeZoneName: "short" };
+  if (tz) opts.timeZone = tz;
+  const fmt = (d: Date) => d.toLocaleTimeString("en-US", opts);
   return `${fmt(start)} – ${fmt(end)}`;
 }
 
