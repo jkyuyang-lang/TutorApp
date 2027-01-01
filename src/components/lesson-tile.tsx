@@ -103,7 +103,7 @@ export function LessonTile({
 
       {/* Countdown + Join (upcoming) */}
       {isUpcoming && countdown && (
-        <div className={`mx-4 mt-1 mb-2 rounded-lg px-4 py-3 text-center space-y-2 ${tileActive ? "bg-purple-700" : "bg-green-700"}`}>
+        <div className={`mx-4 mt-1 mb-2 rounded-lg px-4 py-3 text-center space-y-2 flex flex-col items-center justify-center ${tileActive ? "bg-purple-700" : "bg-green-700"}`} style={{ minHeight: "10rem" }}>
           <p className={`text-[10px] font-semibold uppercase tracking-widest mb-0.5 ${tileActive ? "text-purple-200" : "text-green-200"}`}>
             {tileActive ? "In progress" : "Starts in"}
           </p>
@@ -134,7 +134,7 @@ export function LessonTile({
 
       {/* Status indicator box (completed / cancelled / late cancel / no-show) */}
       {!isUpcoming && ["completed", "canceled", "late_cancel", "no_show"].includes(lesson.status) && (
-        <div className="mx-4 mt-1 mb-2 rounded-lg px-4 py-3 flex items-center justify-center" style={{ minHeight: "7.5rem", backgroundColor: "#d5d0c8" }}>
+        <div className="mx-4 mt-1 mb-2 rounded-lg px-4 py-3 flex items-center justify-center" style={{ minHeight: "10rem", backgroundColor: "#d5d0c8" }}>
           {lesson.status === "completed" ? (
             <CheckCircle className="size-12 text-white" />
           ) : lesson.status === "no_show" ? (
