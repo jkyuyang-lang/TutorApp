@@ -105,22 +105,16 @@ function baseLayout(content: string) {
       </a>
       ${content}
       <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
-      <table cellpadding="0" cellspacing="0" border="0" style="margin: 0;">
-        <tr>
-          <td style="padding-right: 12px; vertical-align: top;">
-            <img src="${logoUrl}" alt="TutoringHive" width="100" style="display: block; height: auto;" />
-          </td>
-          <td style="vertical-align: top;">
-            <p style="margin: 0 0 2px; font-size: 14px; font-weight: 600; color: #111;">Tutoring Hive Support</p>
-            <p style="margin: 0 0 4px; font-size: 12px; color: #666;">Questions, bookings, and account help</p>
-            <p style="margin: 0; font-size: 12px;">
-              <a href="mailto:support@tutoringhive.com" style="color: #1a73e8; text-decoration: none;">support@tutoringhive.com</a>
-              &nbsp;&nbsp;
-              <a href="https://tutoringhive.com" style="color: #1a73e8; text-decoration: none;">tutoringhive.com</a>
-            </p>
-          </td>
-        </tr>
-      </table>
+      <div style="margin: 0;">
+        <img src="${logoUrl}" alt="TutoringHive" width="120" style="display: block; height: auto; margin-bottom: 8px;" />
+        <p style="margin: 0 0 2px; font-size: 14px; font-weight: 600; color: #111;">Tutoring Hive Support</p>
+        <p style="margin: 0 0 4px; font-size: 12px; color: #666;">Questions, bookings, and account help</p>
+        <p style="margin: 0; font-size: 12px;">
+          <a href="mailto:support@tutoringhive.com" style="color: #1a73e8; text-decoration: none;">support@tutoringhive.com</a>
+          &nbsp;&nbsp;
+          <a href="https://tutoringhive.com" style="color: #1a73e8; text-decoration: none;">tutoringhive.com</a>
+        </p>
+      </div>
     </div>
   `;
 }
