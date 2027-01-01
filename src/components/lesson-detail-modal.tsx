@@ -17,7 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { MessageCircle, Paperclip, X } from "lucide-react";
+import { MessageCircle, Paperclip, X, CheckCircle, MinusCircle, Clock } from "lucide-react";
 import { RescheduleChain, type ChainEntry } from "@/components/reschedule-chain";
 import { calculateRefund, calculateReschedule, type CancellationPolicy } from "@/lib/refund-policy";
 
@@ -645,18 +645,31 @@ export function LessonDetailModal({ lessonId, onClose, userRole = "parent", onNo
                     </div>
                   )}
                   {showCountdown && <ModalCountdown startsAt={entryStart} endsAt={entryEnd} meetingLink={entryMeetingLink} />}
+                  {!showCountdown && <ModalStatusIndicator status={entryStatus} />}
                   {lessonNotesEditing}
                   {entryIsUpcoming && entryStatus === "confirmed" && rescheduleButtons}
                   {bookAgainButton}
                 </>
               );
-            })() : bookAgainButton;
+            })() : (() => {
+              // No active entry — last entry is cancelled/late_cancel
+              const lastEntry = chainLessons[chainIds[chainIds.length - 1]];
+              const lastStatus = lastEntry ? (lastEntry.status as string) : "";
+              return (
+                <>
+                  <ModalStatusIndicator status={lastStatus} />
+                  {bookAgainButton}
+                </>
+              );
+            })();
 
             return (
               <RescheduleChain
                 entries={chainEntries}
                 collapsible
                 activeCardChildren={activeChildren}
+                cancelledBg="bg-[#F9EDDD]/50"
+                completedBg="bg-[#F9EDDD]/50"
               />
             );
           })()}
@@ -692,6 +705,7 @@ export function LessonDetailModal({ lessonId, onClose, userRole = "parent", onNo
             </div>
           )}
           {(isUpcoming || (lesson.status === "confirmed" && now >= start && now <= end)) && <ModalCountdown startsAt={lesson.starts_at as string} endsAt={lesson.ends_at as string} meetingLink={meetingLink} />}
+          {!isUpcoming && !(lesson.status === "confirmed" && now >= start && now <= end) && <ModalStatusIndicator status={lesson.status as string} />}
           {lessonNotesEditing}
           {rescheduleButtons}
           {bookAgainButton}
@@ -723,6 +737,8 @@ export function LessonDetailModal({ lessonId, onClose, userRole = "parent", onNo
             entries={singleEntry}
             collapsible={false}
             activeCardChildren={singleChildren}
+            cancelledBg="bg-[#F9EDDD]/50"
+            completedBg="bg-[#F9EDDD]/50"
           />
         </div>
       );
@@ -866,6 +882,21 @@ export function LessonDetailModal({ lessonId, onClose, userRole = "parent", onNo
         {renderContent()}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ModalStatusIndicator({ status }: { status: string }) {
+  if (!["completed", "canceled", "late_cancel", "no_show"].includes(status)) return null;
+  return (
+    <div className="rounded-xl px-4 py-3 flex items-center justify-center" style={{ minHeight: "7.5rem", backgroundColor: "#d5d0c8" }}>
+      {status === "completed" ? (
+        <CheckCircle className="size-12 text-white" />
+      ) : status === "no_show" ? (
+        <Clock className="size-12 text-white" />
+      ) : (
+        <MinusCircle className="size-12 text-white" />
+      )}
+    </div>
   );
 }
 

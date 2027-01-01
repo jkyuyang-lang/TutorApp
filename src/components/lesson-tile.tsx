@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { lessonStatusColors as statusColors, getLessonDisplayStatus, getLessonStatusLabel } from "@/lib/status-colors";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, CheckCircle, MinusCircle, Clock } from "lucide-react";
 import { formatTime, formatTimeWithZone, formatCurrency } from "@/lib/format";
 
 export interface LessonTileData {
@@ -101,7 +101,7 @@ export function LessonTile({
         </div>
       </div>
 
-      {/* Countdown + Join */}
+      {/* Countdown + Join (upcoming) */}
       {isUpcoming && countdown && (
         <div className={`mx-4 mt-1 mb-2 rounded-lg px-4 py-3 text-center space-y-2 ${tileActive ? "bg-purple-700" : "bg-green-700"}`}>
           <p className={`text-[10px] font-semibold uppercase tracking-widest mb-0.5 ${tileActive ? "text-purple-200" : "text-green-200"}`}>
@@ -128,6 +128,19 @@ export function LessonTile({
                 Join button will appear 15 minutes before the lesson starts.
               </p>
             )
+          )}
+        </div>
+      )}
+
+      {/* Status indicator box (completed / cancelled / late cancel / no-show) */}
+      {!isUpcoming && ["completed", "canceled", "late_cancel", "no_show"].includes(lesson.status) && (
+        <div className="mx-4 mt-1 mb-2 rounded-lg px-4 py-3 flex items-center justify-center" style={{ minHeight: "7.5rem", backgroundColor: "#d5d0c8" }}>
+          {lesson.status === "completed" ? (
+            <CheckCircle className="size-12 text-white" />
+          ) : lesson.status === "no_show" ? (
+            <Clock className="size-12 text-white" />
+          ) : (
+            <MinusCircle className="size-12 text-white" />
           )}
         </div>
       )}

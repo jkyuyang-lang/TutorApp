@@ -26,6 +26,10 @@ interface RescheduleChainProps {
   collapsible?: boolean;
   /** Render extra content inside the active/completed card */
   activeCardChildren?: React.ReactNode;
+  /** Background color for cancelled/rescheduled cards (default "bg-yellow-50") */
+  cancelledBg?: string;
+  /** Background color for completed cards (default "bg-white") */
+  completedBg?: string;
 }
 
 function getEntryBadge(entry: ChainEntry) {
@@ -109,6 +113,8 @@ export function RescheduleChain({
   entries,
   collapsible = true,
   activeCardChildren,
+  cancelledBg = "bg-yellow-50",
+  completedBg = "bg-white",
 }: RescheduleChainProps) {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
@@ -127,7 +133,8 @@ export function RescheduleChain({
         const isRescheduled = entry.cancel_reason === "Rescheduled";
         const isCancelledOrRescheduled = isRescheduled || ["canceled", "late_cancel"].includes(entry.status);
         const isLast = idx === entries.length - 1;
-        const bgColor = isCancelledOrRescheduled ? "bg-yellow-50" : "bg-white";
+        const isCompleted = entry.status === "completed";
+        const bgColor = isCancelledOrRescheduled ? cancelledBg : isCompleted ? completedBg : "bg-white";
 
         // Last entry always renders fully expanded with children (no caret)
         if (isLast) {
@@ -147,7 +154,7 @@ export function RescheduleChain({
           if (collapsible) {
             const isExpanded = expandedIds.has(entry.id);
             return (
-              <div key={entry.id} className="rounded-lg border border-border/50 bg-yellow-50">
+              <div key={entry.id} className={`rounded-lg border border-border/50 ${cancelledBg}`}>
                 <button
                   type="button"
                   onClick={() => toggleExpanded(entry.id)}
@@ -184,7 +191,7 @@ export function RescheduleChain({
 
           // Non-collapsible (billing style) — always expanded
           return (
-            <div key={entry.id} className="rounded-lg border border-border/50 bg-yellow-50 p-4 space-y-2">
+            <div key={entry.id} className={`rounded-lg border border-border/50 ${cancelledBg} p-4 space-y-2`}>
               <CardHeader entry={entry} />
               <DateTimeRow entry={entry} />
               <PaymentRow entry={entry} />

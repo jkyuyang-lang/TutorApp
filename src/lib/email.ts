@@ -266,6 +266,40 @@ export function resetPasswordEmail(opts: { resetUrl: string }) {
   };
 }
 
+export function lessonReminderEmail(opts: {
+  recipientName: string;
+  otherPartyName: string;
+  subject: string;
+  date: string;
+  time: string;
+  lessonId: string;
+  meetingLink?: string | null;
+  isForTutor: boolean;
+}) {
+  const heading = "Your Lesson Starts in 15 Minutes";
+  const body = opts.isForTutor
+    ? `Your <strong>${opts.subject}</strong> lesson with <strong>${opts.otherPartyName}</strong> is about to begin.`
+    : `Your <strong>${opts.subject}</strong> lesson with <strong>${opts.otherPartyName}</strong> is about to begin.`;
+
+  const joinButton = opts.meetingLink
+    ? `<a href="${opts.meetingLink}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 12px 28px; border-radius: 6px; font-size: 15px; font-weight: 600; margin-top: 8px;">Join Lesson</a>`
+    : `<a href="${SITE_URL}/lessons/${opts.lessonId}" style="display: inline-block; background: #111; color: #fff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-size: 14px; font-weight: 500;">View Lesson</a>`;
+
+  return {
+    subject: `Starting Soon: ${opts.subject} at ${opts.time}`,
+    html: baseLayout(`
+      <h2 style="color: #111; margin: 0 0 16px;">${heading}</h2>
+      <p style="color: #333; font-size: 15px; line-height: 1.5;">${body}</p>
+      <div style="background: #f7f7f7; border-radius: 8px; padding: 16px; margin: 16px 0;">
+        <p style="margin: 4px 0; color: #333;"><strong>Date:</strong> ${opts.date}</p>
+        <p style="margin: 4px 0; color: #333;"><strong>Time:</strong> ${opts.time}</p>
+        <p style="margin: 4px 0; color: #333;"><strong>Subject:</strong> ${opts.subject}</p>
+      </div>
+      ${joinButton}
+    `),
+  };
+}
+
 export function newMessageEmail(opts: {
   recipientName: string;
   senderName: string;
