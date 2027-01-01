@@ -106,7 +106,6 @@ function baseLayout(content: string) {
       ${content}
       <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 24px 0;" />
       <div style="margin: 0;">
-        <img src="${logoUrl}" alt="TutoringHive" width="120" style="display: block; height: auto; margin-bottom: 8px;" />
         <p style="margin: 0 0 2px; font-size: 14px; font-weight: 600; color: #111;">Tutoring Hive Support</p>
         <p style="margin: 0 0 4px; font-size: 12px; color: #666;">Questions, bookings, and account help</p>
         <p style="margin: 0; font-size: 12px;">
