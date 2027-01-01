@@ -556,6 +556,29 @@ export default function BookingPage() {
     setSubmitting(true);
     setError(null);
 
+    // Re-validate that the selected slot is still available
+    try {
+      const checkRes = await fetch(
+        `/api/slots?tutor_id=${tutorId}&duration=${selectedDuration}`,
+        { cache: "no-store" }
+      );
+      const checkData = await checkRes.json();
+      const freshSlots: { starts_at: string; ends_at: string }[] = checkData.slots ?? [];
+      const stillAvailable = freshSlots.some(
+        (s) => s.starts_at === selectedSlot.starts_at && s.ends_at === selectedSlot.ends_at
+      );
+      if (!stillAvailable) {
+        setError("This time slot is no longer available. Please choose another.");
+        setSlots(freshSlots as typeof slots);
+        setSelectedSlot(null);
+        setStep("slot");
+        setSubmitting(false);
+        return;
+      }
+    } catch {
+      // If re-validation fails, let the hold API handle it
+    }
+
     // If tutorSubjects lost sync (e.g. HMR, auth redirect), reload from DB
     let holdTutorId = tutorId;
     let subjectId = selectedTutorSubject?.subject_id;
@@ -592,6 +615,19 @@ export default function BookingPage() {
     const data = await res.json();
     if (!res.ok) {
       setError(data.error || "Failed to hold slot");
+      // If slot is unavailable, refresh slots and go back to slot selection
+      if (res.status === 409 || data.error?.toLowerCase().includes("no longer available")) {
+        try {
+          const refreshRes = await fetch(
+            `/api/slots?tutor_id=${tutorId}&duration=${selectedDuration}`,
+            { cache: "no-store" }
+          );
+          const refreshData = await refreshRes.json();
+          setSlots(refreshData.slots ?? []);
+        } catch {}
+        setSelectedSlot(null);
+        setStep("slot");
+      }
       setSubmitting(false);
       return;
     }
