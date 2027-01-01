@@ -97,7 +97,7 @@ async function sendViaSmtp({ to, subject, html, replyTo }: SendEmailOptions) {
 // --- Email templates ---
 
 function baseLayout(content: string) {
-  const logoUrl = `${SITE_URL}/logo-email.png`;
+  const logoUrl = "https://tutoringhive.com/logo-email.png";
   return `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px;">
       <a href="${SITE_URL}" style="display: inline-block; margin-bottom: 24px;">
@@ -116,7 +116,7 @@ function baseLayout(content: string) {
             <p style="margin: 0; font-size: 12px;">
               <a href="mailto:support@tutoringhive.com" style="color: #1a73e8; text-decoration: none;">support@tutoringhive.com</a>
               &nbsp;&nbsp;
-              <a href="${SITE_URL}" style="color: #1a73e8; text-decoration: none;">${SITE_URL.replace(/^https?:\/\//, '')}</a>
+              <a href="https://tutoringhive.com" style="color: #1a73e8; text-decoration: none;">tutoringhive.com</a>
             </p>
           </td>
         </tr>
